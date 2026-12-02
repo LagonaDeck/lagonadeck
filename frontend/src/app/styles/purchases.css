@@ -1,4 +1,4 @@
-/* Pages des achats : mêmes en-têtes, totaux et tableaux que l'inventaire. */
+/* Pages des achats et des ventes : mêmes en-têtes, totaux et tableaux que l'inventaire. */
 :host {
   display: flex;
   flex-direction: column;
@@ -124,6 +124,10 @@ a.product[href]:hover strong {
   color: var(--slate);
   font-size: 0.85rem;
   font-style: italic;
+}
+
+.loss {
+  color: var(--danger);
 }
 
 .empty {

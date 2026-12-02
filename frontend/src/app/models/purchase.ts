@@ -69,6 +69,8 @@ export interface PurchaseDraftLine {
   unitCost: number | null;
 }
 
-/** « 151 - Cartes » : le set et le type du produit acheté. */
-export const lineDetails = (line: PurchaseLine): string =>
+/** « 151 - Cartes » : le set et le type du produit acheté ou vendu. */
+export const lineDetails = (
+  line: Pick<PurchaseLine, 'setName' | 'productType'>,
+): string =>
   [line.setName, PRODUCT_TYPES[line.productType]].filter(Boolean).join(' - ');
