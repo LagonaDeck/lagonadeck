@@ -230,16 +230,17 @@ describe('PurchaseService', () => {
       });
     });
 
-    it("n'immobilise plus un exemplaire sorti du stock", async () => {
-      prisma.purchaseLine.findMany.mockResolvedValue([
-        bought('item-1', '10'),
-        bought('sorti', '500'),
-      ]);
+    it("ne lit que les lignes du stock actuel : un exemplaire sorti n'immobilise plus rien", async () => {
+      prisma.purchaseLine.findMany.mockResolvedValue([bought('item-1', '10')]);
       inventory.findPrices.mockResolvedValue([{ id: 'item-1', price: '12' }]);
 
       expect(await service.stockSummary(USER_ID, ORG)).toMatchObject({
         immobilizedCapital: '10.00',
         potentialProfit: '2.00',
+      });
+      expect(prisma.purchaseLine.findMany.mock.calls[0][0].where).toEqual({
+        purchase: { organizationId: ORG },
+        inventoryItemId: { in: ['item-1'] },
       });
     });
 

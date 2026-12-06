@@ -79,6 +79,9 @@
         </li>
       }
     </ul>
+    @if (saveError()) {
+      <p class="error" role="alert">{{ saveError() }}</p>
+    }
     <button type="button" class="link-button" (click)="resetWidgets()">
       Réinitialiser
     </button>

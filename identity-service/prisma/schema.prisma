@@ -31,7 +31,10 @@ model User {
   // Null tant que le lien reçu par e-mail n'a pas été ouvert : la connexion
   // est refusée, l'adresse n'est pas prouvée.
   emailConfirmedAt   DateTime?
-  createdAt          DateTime          @default(now())
+  // Widgets du tableau de bord, dans l'ordre : `{ id, visible }[]`. Null tant
+  // que l'utilisateur n'a rien personnalisé. Les ids sont ceux du frontend.
+  dashboardWidgets   Json?
+  createdAt         DateTime          @default(now())
   updatedAt          DateTime          @updatedAt
 
   emailConfirmation   EmailConfirmation?

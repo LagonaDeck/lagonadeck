@@ -8,7 +8,6 @@ import {
   IsISO8601,
   IsNotEmpty,
   IsNumber,
-  IsDateString,
   IsOptional,
   IsString,
   IsUUID,
@@ -268,7 +267,11 @@ export class PurchasesSummaryQueryDto {
     description: 'Ne compte que les achats à partir de cette date.',
   })
   @IsOptional()
-  @IsDateString()
+  // Comme `purchasedAt` : une date-heure avec fuseau changerait de jour.
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, {
+    message: 'from doit être au format AAAA-MM-JJ',
+  })
+  @IsISO8601({ strict: true })
   from?: string;
 }
 

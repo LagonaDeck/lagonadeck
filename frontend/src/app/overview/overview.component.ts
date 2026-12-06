@@ -6,8 +6,15 @@ import {
   LucideArrowUp,
   LucideSlidersHorizontal,
 } from '@lucide/angular';
+import {
+  DORMANT_DAYS,
+  WIDGETS,
+  Widget,
+  WidgetPreference,
+} from '../models/dashboard-widget';
 import { InventoryItem } from '../models/inventory-item';
 import { cardName, productDetails } from '../models/product';
+import { DashboardService } from '../services/dashboard.service';
 import { InventoryService } from '../services/inventory.service';
 import { OrganizationService } from '../services/organization.service';
 import { PurchaseService } from '../services/purchase.service';
@@ -17,31 +24,7 @@ import {
   formatTimestamp,
 } from '../utils/format.util';
 
-interface Widget {
-  id: string;
-  label: string;
-  kind: 'stat' | 'list';
-}
-
-interface WidgetPreference {
-  id: string;
-  visible: boolean;
-}
-
-const PREFERENCES_KEY = 'dashboard-widgets';
-const DAY_MS = 24 * 60 * 60 * 1000;
-const DORMANT_DAYS = 90;
 const LIST_SIZE = 5;
-
-const WIDGETS: Widget[] = [
-  { id: 'stockValue', label: 'Valeur du stock', kind: 'stat' },
-  { id: 'stockCount', label: 'Nombre de cartes en stock', kind: 'stat' },
-  { id: 'investedCapital', label: 'Capital investi', kind: 'stat' },
-  { id: 'immobilizedCapital', label: 'Capital immobilisé', kind: 'stat' },
-  { id: 'potentialProfit', label: 'Bénéfice potentiel', kind: 'stat' },
-  { id: 'recentlyAcquired', label: 'Cartes récemment acquises', kind: 'list' },
-  { id: 'dormantStock', label: 'Stock dormant', kind: 'list' },
-];
 
 // Le capital investi suit la date d'achat, les listes la date d'entrée au
 // stock : un achat saisi en retard n'apparaît pas au même endroit.
@@ -57,37 +40,12 @@ const PERIODS = [
   { days: 0, label: 'Depuis le début' },
 ];
 
-const defaultPreferences = (): WidgetPreference[] =>
-  WIDGETS.map(({ id }) => ({ id, visible: true }));
-
-// Un widget ajouté depuis le dernier enregistrement arrive à la fin de la liste.
-function readPreferences(): WidgetPreference[] {
-  const defaults = defaultPreferences();
-  try {
-    const stored = JSON.parse(
-      localStorage.getItem(PREFERENCES_KEY) ?? '[]',
-    ) as WidgetPreference[];
-    const known = stored.filter(({ id }) =>
-      defaults.some((widget) => widget.id === id),
-    );
-    return [
-      ...known,
-      ...defaults.filter(({ id }) => !known.some((kept) => kept.id === id)),
-    ];
-  } catch {
-    return defaults;
-  }
-}
-
 // En erreur, `value()` lève une exception : le widget reste alors sans valeur.
 const loaded = <T>(resource: HttpResourceRef<T | undefined>): T | undefined =>
   resource.hasValue() ? resource.value() : undefined;
 
 const unpricedHint = (count: number): string =>
   count ? ` Hors ${formatCount(count)} sans prix.` : '';
-
-const daysSince = (date: string): number =>
-  Math.floor((Date.now() - new Date(date).getTime()) / DAY_MS);
 
 @Component({
   selector: 'app-overview',
@@ -102,6 +60,7 @@ const daysSince = (date: string): number =>
 })
 export class OverviewComponent {
   readonly organizations = inject(OrganizationService);
+  private readonly dashboardService = inject(DashboardService);
   private readonly inventoryService = inject(InventoryService);
   private readonly purchaseService = inject(PurchaseService);
   readonly periods = PERIODS;
@@ -111,7 +70,14 @@ export class OverviewComponent {
   readonly formatPrice = formatPrice;
   readonly periodDays = signal(0);
   readonly customizing = signal(false);
-  readonly preferences = signal(readPreferences());
+  readonly saveError = signal('');
+
+  private readonly savedPreferences = this.dashboardService.preferences();
+  readonly preferences = computed(() =>
+    this.savedPreferences.hasValue()
+      ? this.savedPreferences.value()
+      : this.dashboardService.defaultPreferences(),
+  );
 
   readonly visibleWidgets = computed(() =>
     this.preferences()
@@ -119,13 +85,8 @@ export class OverviewComponent {
       .map(({ id }) => this.widget(id)),
   );
 
-  // Début de la période, à minuit UTC : le format des dates d'achat de l'API.
   private readonly periodStart = computed(() =>
-    this.periodDays()
-      ? new Date(Date.now() - this.periodDays() * DAY_MS)
-          .toISOString()
-          .slice(0, 10)
-      : undefined,
+    this.dashboardService.periodStart(this.periodDays()),
   );
 
   private readonly inventorySummary = this.inventoryService.summary();
@@ -192,15 +153,17 @@ export class OverviewComponent {
   rows(id: string): { item: InventoryItem; detail: string }[] {
     if (id === 'dormantStock') {
       return (loaded(this.oldestItems) ?? [])
-        .filter(({ createdAt }) => daysSince(createdAt) >= DORMANT_DAYS)
+        .filter(({ createdAt }) => this.dashboardService.isDormant(createdAt))
         .map((item) => ({
           item,
-          detail: `Depuis ${daysSince(item.createdAt)} jours`,
+          detail: `Depuis ${this.dashboardService.daysInStock(item.createdAt)} jours`,
         }));
     }
     const start = this.periodStart();
     return (loaded(this.recentItems) ?? [])
-      .filter(({ createdAt }) => !start || createdAt >= start)
+      .filter(({ createdAt }) =>
+        this.dashboardService.enteredInPeriod(createdAt, start),
+      )
       .map((item) => ({ item, detail: formatTimestamp(item.createdAt) }));
   }
 
@@ -236,15 +199,18 @@ export class OverviewComponent {
   }
 
   resetWidgets(): void {
-    this.savePreferences(defaultPreferences());
+    this.savePreferences(this.dashboardService.defaultPreferences());
   }
 
+  // L'écran suit le choix tout de suite ; seul l'enregistrement peut échouer.
   private savePreferences(preferences: WidgetPreference[]): void {
-    this.preferences.set(preferences);
-    try {
-      localStorage.setItem(PREFERENCES_KEY, JSON.stringify(preferences));
-    } catch {
-      // Stockage indisponible : le choix ne survit pas au rechargement.
-    }
+    this.savedPreferences.set(preferences);
+    this.saveError.set('');
+    this.dashboardService.savePreferences(preferences).subscribe({
+      error: () =>
+        this.saveError.set(
+          'Vos choix n’ont pas pu être enregistrés : ils seront perdus au rechargement.',
+        ),
+    });
   }
 }

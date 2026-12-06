@@ -183,13 +183,15 @@ export class PurchaseService {
     organizationId: string,
   ): Promise<StockSummaryDto> {
     await this.identity.getPermissions(userId, organizationId);
-    const [lines, stock] = await Promise.all([
-      this.prisma.purchaseLine.findMany({
-        where: { purchase: { organizationId } },
-        select: { inventoryItemId: true, cost: true },
-      }),
-      this.inventory.findPrices(userId, organizationId),
-    ]);
+    // Seules les lignes du stock actuel : l'historique des achats n'y sert pas.
+    const stock = await this.inventory.findPrices(userId, organizationId);
+    const lines = await this.prisma.purchaseLine.findMany({
+      where: {
+        purchase: { organizationId },
+        inventoryItemId: { in: stock.map(({ id }) => id) },
+      },
+      select: { inventoryItemId: true, cost: true },
+    });
     const costs = new Map(
       lines.map(({ inventoryItemId, cost }) => [inventoryItemId, cost]),
     );
