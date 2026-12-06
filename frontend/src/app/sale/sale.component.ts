@@ -35,6 +35,7 @@ export class SaleComponent {
   readonly flags = LANGUAGE_FLAGS;
   readonly languages = LANGUAGES;
   readonly error = signal('');
+  readonly deleting = signal(false);
 
   readonly canManage = this.saleService.canManage();
   readonly detail = this.saleService.detail(this.saleId);
@@ -56,10 +57,14 @@ export class SaleComponent {
     ) {
       return;
     }
+    this.deleting.set(true);
     this.error.set('');
     this.saleService.delete(sale.id).subscribe({
       next: () => void this.router.navigate(['/app/sales']),
-      error: (error: HttpErrorResponse) => this.error.set(errorMessage(error)),
+      error: (error: HttpErrorResponse) => {
+        this.deleting.set(false);
+        this.error.set(errorMessage(error));
+      },
     });
   }
 }

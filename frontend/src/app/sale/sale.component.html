@@ -11,9 +11,14 @@
       <p class="hint">Vendu le {{ formatDate(sale.soldAt) }}</p>
     </div>
     @if (canManage()) {
-      <button type="button" class="small-button delete" (click)="remove(sale)">
+      <button
+        type="button"
+        class="small-button delete"
+        [disabled]="deleting()"
+        (click)="remove(sale)"
+      >
         <svg lucideTrash2 [size]="16" aria-hidden="true"></svg>
-        Supprimer la vente
+        {{ deleting() ? 'Suppression…' : 'Supprimer la vente' }}
       </button>
     }
   </div>
