@@ -141,8 +141,9 @@ mail-service, ruff puis pytest via uv.
     « Gestion LagonaDeck » le fera) ;
   - login bloqué 15 min après 5 échecs pour un même email
     (`LoginThrottleService`, en mémoire) ; sessions expirées et comptes jamais
-    confirmés dont le lien a expiré purgés toutes les heures par un
-    `setInterval`, comme les médias PENDING.
+    confirmés dont le lien a expiré (sauf s'ils sont membres d'une
+    organisation) purgés toutes les heures par un `setInterval`, comme les
+    médias PENDING.
 - **media** :
   - le client S3 vit dans `MediaService` ;
   - type et taille sont figés dans la policy du POST pré-signé, puis
@@ -222,7 +223,9 @@ mail-service, ruff puis pytest via uv.
     token haché dans `EmailConfirmation`, valable 24 h, renvoi au plus une fois
     par minute) ; organisations et invitations attendent la confirmation ;
   - une nouvelle adresse saisie dans le profil va dans `User.pendingEmail` et ne
-    remplace `email` qu'à la confirmation : l'ancienne reste celle du compte.
+    remplace `email` qu'à la confirmation : l'ancienne reste celle du compte ;
+    un lien au plus par minute (429), et `pendingEmail` est oublié quand le
+    lien expire.
 - **Communication inter-services** (inventory et purchase → identity,
   purchase → inventory, en synchrone ; identity → mail-service en asynchrone ;
   le reste est cible) :

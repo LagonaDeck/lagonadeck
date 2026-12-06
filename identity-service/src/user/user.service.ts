@@ -1,6 +1,8 @@
 import {
   BadRequestException,
   ConflictException,
+  HttpException,
+  HttpStatus,
   Inject,
   Injectable,
   Logger,
@@ -40,6 +42,10 @@ function newConfirmation() {
     },
   };
 }
+
+const sentRecently = (confirmation: { createdAt: Date } | null): boolean =>
+  !!confirmation &&
+  Date.now() - confirmation.createdAt.getTime() < CONFIRMATION_RESEND_DELAY_MS;
 
 @Injectable()
 export class UserService implements OnModuleInit {
@@ -93,14 +99,27 @@ export class UserService implements OnModuleInit {
   }
 
   // Un compte jamais confirmé libère son adresse : sinon n'importe qui
-  // pourrait la bloquer en s'inscrivant à la place de sa propriétaire.
+  // pourrait la bloquer en s'inscrivant à la place de sa propriétaire. Un
+  // compte membre d'une organisation est gardé : il a été utilisé, et son
+  // départ laisserait l'organisation sans propriétaire.
   async purgeUnconfirmed(): Promise<void> {
-    await this.prisma.user.deleteMany({
-      where: {
-        emailConfirmedAt: null,
-        emailConfirmation: { is: { expiresAt: { lt: new Date() } } },
-      },
-    });
+    const expired = {
+      emailConfirmation: { is: { expiresAt: { lt: new Date() } } },
+    };
+    await this.prisma.$transaction([
+      this.prisma.user.deleteMany({
+        where: {
+          emailConfirmedAt: null,
+          memberships: { none: {} },
+          ...expired,
+        },
+      }),
+      // Le profil n'annonce plus un lien qui ne vaut plus rien.
+      this.prisma.user.updateMany({
+        where: { pendingEmail: { not: null }, ...expired },
+        data: { pendingEmail: null },
+      }),
+    ]);
   }
 
   async confirmEmail(token: string): Promise<void> {
@@ -158,14 +177,15 @@ export class UserService implements OnModuleInit {
         },
       }));
     // Un compte qui rejoint une organisation en s'inscrivant n'a pas
-    // d'organisation personnelle.
+    // d'organisation personnelle, ni un compte qui est déjà membre d'une
+    // organisation (créé avant la confirmation par e-mail).
     if (invitation) {
       await this.invitationService.acceptIn(
         tx,
         userId,
         invitation.organizationId,
       );
-    } else {
+    } else if (!(await tx.organizationMember.count({ where: { userId } }))) {
       await this.organizationService.createPersonal(tx, user);
     }
   }
@@ -190,8 +210,7 @@ export class UserService implements OnModuleInit {
       include: { emailConfirmation: true },
     });
     if (!user || user.emailConfirmedAt) return;
-    const lastSentAt = user.emailConfirmation?.createdAt.getTime() ?? 0;
-    if (Date.now() - lastSentAt < CONFIRMATION_RESEND_DELAY_MS) return;
+    if (sentRecently(user.emailConfirmation)) return;
 
     const confirmation = newConfirmation();
     await this.prisma.emailConfirmation.upsert({
@@ -214,6 +233,7 @@ export class UserService implements OnModuleInit {
   async updateProfile(userId: string, { email, ...dto }: UpdateProfileDto) {
     const current = await this.prisma.user.findUniqueOrThrow({
       where: { id: userId },
+      include: { emailConfirmation: true },
     });
     // Une nouvelle adresse se prouve comme à l'inscription. D'ici là,
     // l'ancienne reste celle du compte : une faute de frappe ne le bloque pas.
@@ -221,6 +241,14 @@ export class UserService implements OnModuleInit {
       email !== undefined && email !== current.email
         ? newConfirmation()
         : undefined;
+    // Même délai que le renvoi : sinon chaque requête enverrait un e-mail à
+    // l'adresse saisie, celle de n'importe qui.
+    if (confirmation && sentRecently(current.emailConfirmation)) {
+      throw new HttpException(
+        'Un lien vient d’être envoyé : réessayez dans une minute',
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
     // La contrainte unique sur `email` tranche à la confirmation : ce contrôle
     // évite seulement d'envoyer un lien voué à l'échec.
     if (

@@ -27,9 +27,11 @@ describe('UserService', () => {
       findUnique: jest.Mock;
       findUniqueOrThrow: jest.Mock;
       deleteMany: jest.Mock;
+      updateMany: jest.Mock;
     };
     session: { deleteMany: jest.Mock };
     invitation: { findUnique: jest.Mock };
+    organizationMember: { count: jest.Mock };
     emailConfirmation: {
       findUnique: jest.Mock;
       deleteMany: jest.Mock;
@@ -69,9 +71,11 @@ describe('UserService', () => {
         findUnique: jest.fn(),
         findUniqueOrThrow: jest.fn(),
         deleteMany: jest.fn(),
+        updateMany: jest.fn(),
       },
       session: { deleteMany: jest.fn() },
       invitation: { findUnique: jest.fn() },
+      organizationMember: { count: jest.fn().mockResolvedValue(0) },
       emailConfirmation: {
         findUnique: jest.fn(),
         deleteMany: jest.fn(),
@@ -186,14 +190,28 @@ describe('UserService', () => {
   });
 
   describe('purgeUnconfirmed', () => {
-    it("supprime les comptes jamais confirmés dont le lien a expiré, pour libérer l'adresse", async () => {
+    const expired = {
+      emailConfirmation: { is: { expiresAt: { lt: expect.any(Date) } } },
+    };
+
+    it("supprime les comptes jamais confirmés dont le lien a expiré, pour libérer l'adresse, sauf ceux membres d'une organisation", async () => {
       await service.purgeUnconfirmed();
 
       expect(prisma.user.deleteMany).toHaveBeenCalledWith({
         where: {
           emailConfirmedAt: null,
-          emailConfirmation: { is: { expiresAt: { lt: expect.any(Date) } } },
+          memberships: { none: {} },
+          ...expired,
         },
+      });
+    });
+
+    it("oublie la nouvelle adresse d'un profil dont le lien a expiré", async () => {
+      await service.purgeUnconfirmed();
+
+      expect(prisma.user.updateMany).toHaveBeenCalledWith({
+        where: { pendingEmail: { not: null }, ...expired },
+        data: { pendingEmail: null },
       });
     });
   });
@@ -275,6 +293,19 @@ describe('UserService', () => {
 
         expect(invitationService.acceptIn).not.toHaveBeenCalled();
         expect(organizationService.createPersonal).toHaveBeenCalled();
+      });
+
+      it("ne crée pas de deuxième organisation à un compte qui est déjà membre d'une organisation", async () => {
+        prisma.emailConfirmation.findUnique.mockResolvedValue(valid());
+        prisma.organizationMember.count.mockResolvedValue(1);
+
+        await service.confirmEmail('token');
+
+        expect(prisma.user.update).toHaveBeenCalledWith({
+          where: { id: 'user-1' },
+          data: { emailConfirmedAt: expect.any(Date) },
+        });
+        expect(organizationService.createPersonal).not.toHaveBeenCalled();
       });
 
       it("n'aboutit pas si l'organisation ne peut pas être créée", async () => {
@@ -437,6 +468,34 @@ describe('UserService', () => {
         where: { userId: 'user-1' },
       });
       expect(mailService.send).not.toHaveBeenCalled();
+    });
+
+    it("refuse en 429 une nouvelle adresse moins d'une minute après le dernier lien, sans e-mail", async () => {
+      prisma.user.findUniqueOrThrow.mockResolvedValue({
+        ...baseUser,
+        emailConfirmation: { createdAt: new Date(Date.now() - 30_000) },
+      });
+
+      await expect(
+        service.updateProfile('user-1', { email: 'victim@example.com' }),
+      ).rejects.toMatchObject({ status: 429 });
+      expect(prisma.user.update).not.toHaveBeenCalled();
+      expect(mailService.send).not.toHaveBeenCalled();
+    });
+
+    it('envoie un nouveau lien une minute après le précédent', async () => {
+      prisma.user.findUniqueOrThrow.mockResolvedValue({
+        ...baseUser,
+        emailConfirmation: { createdAt: new Date(Date.now() - 61_000) },
+      });
+      prisma.user.update.mockResolvedValue({
+        ...baseUser,
+        pendingEmail: 'janet@example.com',
+      });
+
+      await service.updateProfile('user-1', { email: 'janet@example.com' });
+
+      expect(mailService.send).toHaveBeenCalled();
     });
 
     it('garde le lien en attente quand seul le nom change', async () => {
