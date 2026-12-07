@@ -43,6 +43,8 @@ flowchart TB
     rabbitmq[["RabbitMQ"]] --> mail["mail-service<br/>Python + FastAPI"] --> smtp["SMTP<br/>Mailpit en local"]
   end
   identity -.->|"mail.send"| rabbitmq
+  scheduler["scheduler<br/>tâches planifiées"] -.->|"catalog.sync"| rabbitmq
+  rabbitmq -.-> inventory
 
   inventory -->|"synchro du catalogue"| external["TCGdex, Cardmarket"]
 ```
@@ -73,6 +75,7 @@ flowchart LR
 | purchase-service  | NestJS 11, Prisma 7  | PostgreSQL | 3003       | Achats en lots, répartition du coût entre les exemplaires, capital immobilisé                  |
 | sales-service     | NestJS 11, Prisma 7  | PostgreSQL | 3004       | Ventes, répartition du prix et des frais, marge sur le coût d'achat                            |
 | mail-service      | Python 3.14, FastAPI | —          | 3007       | Consumer RabbitMQ : envoie les e-mails (confirmation de compte, invitation) par SMTP           |
+| scheduler         | NestJS 11            | —          | —          | Publie les tâches planifiées dans RabbitMQ (`catalog.sync` toutes les heures), sans API        |
 
 Chaque dossier racine est un projet indépendant : son `package.json` (ou
 `pyproject.toml`), son `Dockerfile`, son `compose.yaml`, sa base. Aucun code
@@ -138,8 +141,14 @@ service en variable d'environnement.
 
 ### Appels asynchrones (RabbitMQ)
 
-Quand l'appelant n'attend pas le résultat. identity publie un événement
-`mail.send` dans la file durable `mail-service` ; mail-service le consomme.
+Quand l'appelant n'attend pas le résultat. Une file durable par consumer :
+
+| Événement      | Publié par | File (consumer)     | Pour                                         |
+| -------------- | ---------- | ------------------- | -------------------------------------------- |
+| `mail.send`    | identity   | `mail-service`      | envoyer un e-mail                            |
+| `catalog.sync` | scheduler  | `inventory-service` | synchroniser le catalogue, toutes les heures |
+
+identity publie `mail.send` sans attendre, et mail-service le consomme :
 
 ```mermaid
 sequenceDiagram
@@ -161,6 +170,12 @@ sequenceDiagram
     M->>Q: rejet
   end
 ```
+
+Le scheduler publie `catalog.sync` au démarrage puis toutes les heures.
+Quand inventory a plusieurs instances, RabbitMQ donne l'événement à une seule :
+la synchro ne tourne pas dans chaque instance. L'ack attend la fin de la
+synchro ; si l'instance s'arrête avant, l'événement passe à une autre. Un
+doublon ne coûte rien : un fichier n'est retéléchargé qu'après 24 h.
 
 ## Cohérence entre services
 
@@ -239,15 +254,12 @@ chaque projet à chaque pull request.
 
 ## Limites et pistes d'amélioration
 
-- **Un seul flux asynchrone** : achats et ventes appellent inventory en
-  synchrone. Une panne d'inventory bloque les achats et les ventes. Publier des
+- **Achats et ventes en synchrone** : ils appellent inventory directement. Une panne d'inventory bloque les achats et les ventes. Publier des
   événements (exemplaire vendu, achat enregistré) découplerait les services.
 - **Pas d'outbox** : si un service s'arrête entre deux étapes d'une saga, seul
   le log garde les ids à corriger à la main.
 - **Permissions demandées à identity à chaque requête** : identity est sur le
   chemin de toutes les requêtes, sans cache.
-- **inventory-service à une instance** : la synchro du catalogue tourne dans
-  chaque instance.
 - **État en mémoire** : le blocage du login après 5 échecs et les `eventId`
   déjà traités par mail-service sont propres à chaque instance.
 - **Une seule machine en démo** : un master Postgres par service, sans

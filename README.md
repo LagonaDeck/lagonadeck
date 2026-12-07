@@ -44,6 +44,7 @@ inventory-service/  NestJS + Prisma : catalogue Pokémon (TCGdex, prix Cardmarke
 purchase-service/   NestJS + Prisma : achats et lots, répartition de leur coût entre les exemplaires
 sales-service/      NestJS + Prisma : ventes, sortie du stock et marge sur le coût d'achat
 mail-service/       Python + FastAPI, sans base : envoi des e-mails par SMTP (Mailpit en dev), lus dans RabbitMQ
+scheduler/          NestJS, sans base ni API : publie les tâches planifiées dans RabbitMQ
 ```
 
 Communication entre services :
@@ -53,7 +54,9 @@ Communication entre services :
 - **Asynchrone** (événements, traitements longs) : RabbitMQ via
   `@nestjs/microservices`, une file durable par consumer, ack manuel après
   traitement, `eventId` (`crypto.randomUUID()`) pour ignorer un doublon.
-  identity envoie ainsi ses e-mails à mail-service (file `mail-service`).
+  identity envoie ainsi ses e-mails à mail-service (file `mail-service`), et
+  le scheduler demande toutes les heures la synchro du catalogue à inventory
+  (file `inventory-service`).
 
 ## Démarrage
 
@@ -62,7 +65,7 @@ make docker-dev-up-rebuild   # arrêt : make docker-dev-down
 ```
 
 Lance le frontend (4200), l'api-gateway (3000), identity-service (3001),
-inventory-service (3002), purchase-service (3003), sales-service (3004) et mail-service (3007) en hot reload,
+inventory-service (3002), purchase-service (3003), sales-service (3004), mail-service (3007) et le scheduler en hot reload,
 avec un Postgres par service, RabbitMQ (interface sur
 http://localhost:15672, lagonadeck / lagonadeck) et Mailpit, qui garde
 tous les e-mails envoyés (http://localhost:8025). Les migrations Prisma sont appliquées au démarrage. Chaque

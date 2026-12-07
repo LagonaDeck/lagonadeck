@@ -32,8 +32,8 @@ avec un tag unique (date et heure), et Swarm remplace les tasks sans coupure.
 
 Dans Docker Desktop, les conteneurs sont groupés par service, avec leurs
 bases : `lagonadeck-identity`, `lagonadeck-inventory`, `lagonadeck-purchase`,
-`lagonadeck-sales`, `lagonadeck-api-gateway`, `lagonadeck-mail`, `lagonadeck-frontend` et
-`lagonadeck-autoscaler`.
+`lagonadeck-sales`, `lagonadeck-api-gateway`, `lagonadeck-mail`, `lagonadeck-frontend`,
+`lagonadeck-scheduler` et `lagonadeck-autoscaler`.
 
 ## Architecture
 
@@ -60,9 +60,9 @@ flowchart LR
   end
 
   subgraph gInventory["lagonadeck-inventory"]
-    inventory["inventory-service<br/>1"]
+    inventory["inventory-service<br/>1 à 4"]
     inventoryDb[("inventory-db<br/>master")]
-    inventoryReplica[("inventory-db-replica<br/>1")]
+    inventoryReplica[("inventory-db-replica<br/>1 à 4")]
   end
 
   subgraph gPurchase["lagonadeck-purchase"]
@@ -81,6 +81,10 @@ flowchart LR
     rabbitmq[["rabbitmq"]]
     mail["mail-service"]
     mailpit["mailpit<br/>localhost:8026"]
+  end
+
+  subgraph gScheduler["lagonadeck-scheduler"]
+    scheduler["scheduler<br/>1"]
   end
 
   frontend -->|"/api/"| gateway
@@ -109,6 +113,7 @@ flowchart LR
   salesDb -. "streaming" .-> salesReplica
 
   identity -->|"mail.send"| rabbitmq --> mail --> mailpit
+  scheduler -->|"catalog.sync"| rabbitmq --> inventory
 ```
 
 L'autoscaler n'apparaît pas sur le schéma : il ne reçoit aucune requête, il
@@ -236,14 +241,14 @@ flowchart TD
   follow["pour chaque service avec le label<br/>autoscale.follow : autant d'instances<br/>que le service suivi"] --> tick
 ```
 
-- `autoscale.max: 4` : api-gateway, identity-service, purchase-service et
-  sales-service.
+- `autoscale.max: 4` : api-gateway, identity-service, inventory-service,
+  purchase-service et sales-service.
 - `autoscale.follow: <service>` : les quatre replicas de base.
 - Une task démarrée depuis moins d'une minute est ignorée : son CPU est celui du
   démarrage (Node, migrations), pas de la charge.
-- inventory-service reste à 1 instance : chaque task lancerait sa propre
-  synchronisation du catalogue (TODO dans `swarm.compose.yaml`). Sa replica
-  reste donc à 1 aussi.
+- Le scheduler reste à 1 instance : il publie `catalog.sync` toutes les heures
+  dans la file `inventory-service`, et RabbitMQ donne chaque événement à une
+  seule task d'inventory, quel que soit leur nombre.
 - Réglages (variables d'env de l'autoscaler) : `INTERVAL=5`, `CPU_TARGET=20`,
   `COOLDOWN=20`.
 
@@ -349,6 +354,5 @@ Une mise à jour bloquée se voit avec
   replicas continuent de servir leurs lectures et se reconnectent à son retour.
 - **Retrait d'une replica** : une requête en cours sur une replica que
   l'autoscaler retire échoue.
-- **inventory-service** reste à 1 instance (synchronisation du catalogue).
 - **Throttle du login** en mémoire : avec plusieurs instances d'identity, chaque
   instance compte ses propres échecs.

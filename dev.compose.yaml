@@ -8,3 +8,4 @@ include:
   - purchase-service/compose.yaml
   - sales-service/compose.yaml
   - mail-service/compose.yaml
+  - scheduler/compose.yaml

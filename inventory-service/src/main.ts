@@ -1,7 +1,9 @@
 import { Module, ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
+import { MicroserviceOptions, Transport } from '@nestjs/microservices';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { PrismaPg } from '@prisma/adapter-pg';
+import { CatalogSyncController } from './catalog-sync.controller';
 import { CatalogSyncService } from './catalog-sync.service';
 import { PrismaClient } from './generated/prisma/client';
 import { InternalGuard } from './internal.guard';
@@ -22,7 +24,12 @@ const prismaClient = (connectionString?: string) =>
   });
 
 @Module({
-  controllers: [ReportController, ProductController, InventoryController],
+  controllers: [
+    ReportController,
+    ProductController,
+    InventoryController,
+    CatalogSyncController,
+  ],
   providers: [
     IdentityService,
     ProductService,
@@ -50,6 +57,7 @@ async function bootstrap() {
   if (!process.env.IDENTITY_SERVICE_URL) {
     throw new Error('IDENTITY_SERVICE_URL is not set');
   }
+  if (!process.env.RABBITMQ_URL) throw new Error('RABBITMQ_URL is not set');
 
   const app = await NestFactory.create(AppModule);
   app.setGlobalPrefix('api');
@@ -72,6 +80,18 @@ async function bootstrap() {
     .build();
   SwaggerModule.setup('api/docs', app, SwaggerModule.createDocument(app, docs));
   await app.listen(process.env.PORT ?? 3002);
+  // Après l'API : sans broker, inventory répond quand même, et la connexion
+  // est retentée jusqu'à ce que RabbitMQ réponde.
+  app.connectMicroservice<MicroserviceOptions>({
+    transport: Transport.RMQ,
+    options: {
+      urls: [process.env.RABBITMQ_URL],
+      queue: 'inventory-service',
+      queueOptions: { durable: true },
+      noAck: false,
+    },
+  });
+  await app.startAllMicroservices();
 }
 
 void bootstrap();

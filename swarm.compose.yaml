@@ -106,9 +106,8 @@ services:
       DATABASE_URL: postgresql://lagonadeck:lagonadeck@inventory-db:5432/app
       DATABASE_REPLICA_URL: postgresql://lagonadeck:lagonadeck@inventory-db-replica:5432/app
       IDENTITY_SERVICE_URL: http://identity-service:3001
-    # TODO: autoscaler quand la synchro du catalogue ne tournera plus dans chaque task.
-    deploy:
-      update_config: { order: start-first }
+      RABBITMQ_URL: amqp://lagonadeck:lagonadeck@rabbitmq:5672
+    deploy: *autoscaled
 
   inventory-db:
     <<: *postgres-master
@@ -203,6 +202,14 @@ services:
       RABBITMQ_DEFAULT_USER: lagonadeck
       RABBITMQ_DEFAULT_PASS: lagonadeck
     volumes: ['rabbitmq:/var/lib/rabbitmq']
+
+  # Une seule task : deux schedulers publieraient chaque événement deux fois.
+  scheduler:
+    image: lagonadeck/scheduler:${TAG:-latest}
+    build: { context: scheduler, target: prod }
+    labels: { com.docker.compose.project: lagonadeck-scheduler }
+    environment:
+      RABBITMQ_URL: amqp://lagonadeck:lagonadeck@rabbitmq:5672
 
   autoscaler:
     image: lagonadeck/autoscaler:${TAG:-latest}

@@ -47,6 +47,10 @@ Docker Compose. mail-service : Python 3.14, FastAPI, uv, pytest, ruff.
   (aio-pika) de la file `mail-service` : chaque événement `mail.send` envoie un
   template (`account-confirmation`, `workspace-invitation`) par SMTP ; Mailpit
   en dev.
+- `scheduler/` : NestJS sans base ni API (`createApplicationContext`,
+  `@nestjs/schedule`), une seule instance : publie les tâches planifiées dans
+  RabbitMQ (`catalog.sync` au démarrage puis toutes les heures, file
+  `inventory-service`).
 - `autoscaler/` : script shell (image `docker:cli`) qui scale le stack Swarm de
   démo (`swarm.compose.yaml`). Stack, load balancing, replicas et autoscaling :
   `docs/deploiement-swarm.md`.
@@ -56,10 +60,10 @@ Docker Compose. mail-service : Python 3.14, FastAPI, uv, pytest, ruff.
 ```bash
 make                                 # = make help : tableaux des commandes par catégorie
 make install                         # npm install dans chaque projet + hooks lefthook
-make build                           # build des 6 projets
+make build                           # build des 7 projets
 make test                            # tests du frontend, d'identity-service, inventory-service, purchase-service, sales-service et mail-service
 make format                          # Prettier sur tout le dépôt, ruff format pour mail-service
-make lint                            # ESLint dans les 6 projets, ruff pour mail-service
+make lint                            # ESLint dans les 7 projets, ruff pour mail-service
 make quality                         # make format puis make lint
 make docker-dev-up-rebuild           # tout le système en arrière-plan (dev.compose.yaml fait un include: des composes des projets)
 make docker-dev-down                 # arrête la stack
@@ -174,7 +178,8 @@ mail-service, ruff puis pytest via uv.
     utilisateur le signale (`CatalogReport`, `POST /api/products/reports`, avec
     ou sans produit) et l'équipe traite les signalements dans la section
     « Gestion LagonaDeck » du frontend ;
-  - `CatalogSyncService` : vérification toutes les heures, un fichier n'est
+  - `CatalogSyncService` : lancé par `catalog.sync` (`CatalogSyncController`,
+    ack après la synchro, une seule instance le reçoit), un fichier n'est
     retéléchargé qu'après 24 h et s'il a changé (ETag) ; un fichier en échec
     n'écrit rien, les produits gardent leurs dernières données ;
   - recherche (`searchCondition`) : chaque mot commence un mot du nom (français
@@ -264,7 +269,7 @@ mail-service, ruff puis pytest via uv.
     un lien au plus par minute (429), et `pendingEmail` est oublié quand le
     lien expire.
 - **Communication inter-services** (inventory, purchase et sales → identity,
-  purchase et sales → inventory, sales → purchase, en synchrone ; identity → mail-service en asynchrone ;
+  purchase et sales → inventory, sales → purchase, en synchrone ; identity → mail-service et scheduler → inventory en asynchrone ;
   le reste est cible) :
   - synchrone : `fetch` avec `signal: AbortSignal.timeout(5000)` et une URL en
     variable d'env `SERVICE_X_URL` ;
