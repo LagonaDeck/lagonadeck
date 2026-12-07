@@ -8,7 +8,7 @@
 
 L'objectif de LagonaDeck est de centraliser l'ensemble du cycle de vie d'une carte, depuis son acquisition jusqu'à sa revente, tout en permettant de suivre précisément le stock, les coûts, les prix du marché et la rentabilité.
 
-L'application permet notamment de gérer les achats de cartes par lots, de répartir dynamiquement le coût d'un lot entre les différentes cartes, de suivre l'évolution du stock, d'enregistrer les ventes et de calculer automatiquement les marges, bénéfices et retours sur investissement.
+L'application permet notamment de gérer les achats de cartes par lots, de répartir dynamiquement le coût d'un lot entre les différentes cartes, de suivre l'évolution du stock, d'enregistrer les ventes et de calculer automatiquement les marges et les bénéfices.
 
 LagonaDeck intègre également un système de **workspaces multi-utilisateurs**, permettant à plusieurs personnes de gérer un même inventaire tout en conservant une séparation claire entre différents espaces de travail.
 
@@ -16,19 +16,24 @@ Les données du marché peuvent être utilisées afin de comparer le coût d'acq
 
 ## Fonctionnalités principales
 
-- Gestion des utilisateurs et des workspaces
-- Gestion d'un catalogue de cartes TCG
+- Gestion des utilisateurs et des workspaces (groupes, permissions, invitations)
+- Catalogue Pokémon (TCGdex) avec les prix Cardmarket et leur historique
 - Gestion des achats et des lots
 - Allocation dynamique du coût d'acquisition d'un lot
 - Gestion et suivi du stock
-- Suivi des prix du marché
 - Gestion des ventes et des frais associés
-- Calcul des bénéfices, marges et ROI
-- Historique et analyse des performances
-- Tableau de bord avec indicateurs financiers et statistiques
-- Gestion des médias (photos des cartes)
+- Calcul des marges et des bénéfices
+- Tableau de bord personnalisable : valeur du stock, capital investi et
+  immobilisé, bénéfice potentiel, stock dormant
+
+À venir : ROI et analyse des performances, photos des cartes (media-service
+est prêt, mais pas encore relayé par la gateway), alertes de prix et de stock
+dormant.
 
 ## Architecture
+
+Schémas, rôles des services, flux et limites :
+[docs/architecture.md](docs/architecture.md).
 
 Un projet indépendant par dossier, sans monorepo ni lib partagée :
 
@@ -67,6 +72,14 @@ projet a son propre `compose.yaml` (service + sa base) : `docker compose up`
 dans son dossier le lance seul. Après
 un changement de dépendances : `docker compose -f dev.compose.yaml up --build --renew-anon-volumes`.
 
+Stack de démo, avec les images de prod, le load balancing, l'autoscaling et
+les replicas de base ([docs/deploiement-swarm.md](docs/deploiement-swarm.md)) :
+
+```bash
+make docker-swarm-deploy     # http://localhost:8000, Mailpit sur http://localhost:8026
+make docker-swarm-lb         # charge l'API : instances et autoscaler en direct
+```
+
 Sans Docker, dans chaque dossier : `npm install`, `cp .env.example .env`, puis
 `npm run start:dev` (frontend : `npm start`), `npm run build`, `npm test` et
 `npm run lint`. mail-service se gère avec [uv](https://docs.astral.sh/uv/) :
@@ -81,14 +94,13 @@ LagonaDeck est réalisé dans le cadre d'un **projet académique en informatique
 Le projet a pour objectif de mettre en pratique plusieurs concepts de développement logiciel modernes :
 
 - Architecture microservices
-- Architecture orientée événements
 - API Gateway
-- Communication asynchrone
-- Database per Service
-- Applications frontend/backend TypeScript
-- Gestion d'état avec NgRx
+- Communication asynchrone par événements (RabbitMQ)
+- Database per Service, cohérence entre services par compensation
+- Applications frontend/backend TypeScript (Angular, NestJS) et Python
 - APIs REST
-- Conteneurisation avec Docker
+- Conteneurisation avec Docker, déploiement Docker Swarm avec load balancing,
+  autoscaling et replicas de base
 - Travail collaboratif avec Git et GitHub
 - Intégration et tests automatisés
 

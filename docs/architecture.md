@@ -1,0 +1,263 @@
+# Architecture de LagonaDeck
+
+LagonaDeck est un ERP de flipping de cartes Pokémon : achats en lots, stock à
+l'exemplaire, ventes et marges. L'application suit une architecture
+microservice : un service par domaine, chacun avec sa base, derrière une API
+gateway. Le déploiement de démo (load balancing, autoscaling, replicas) est
+décrit dans [deploiement-swarm.md](deploiement-swarm.md).
+
+## Vue d'ensemble
+
+```mermaid
+flowchart TB
+  browser["Navigateur"] --> frontend["frontend<br/>Angular, servi par nginx"]
+  frontend -->|"/api/"| gateway["api-gateway<br/>NestJS, sans base"]
+
+  subgraph gIdentity["identity"]
+    identity["identity-service<br/>comptes, sessions,<br/>organisations"]
+    identityDb[("identity-db")]
+  end
+  subgraph gInventory["inventory"]
+    inventory["inventory-service<br/>catalogue, stock"]
+    inventoryDb[("inventory-db")]
+  end
+  subgraph gPurchase["purchase"]
+    purchase["purchase-service<br/>achats"]
+    purchaseDb[("purchase-db")]
+  end
+  subgraph gSales["sales"]
+    sales["sales-service<br/>ventes"]
+    salesDb[("sales-db")]
+  end
+
+  gateway --> identity
+  gateway --> inventory
+  gateway --> purchase
+  gateway --> sales
+  identity --> identityDb
+  inventory --> inventoryDb
+  purchase --> purchaseDb
+  sales --> salesDb
+
+  subgraph gMail["mail"]
+    rabbitmq[["RabbitMQ"]] --> mail["mail-service<br/>Python + FastAPI"] --> smtp["SMTP<br/>Mailpit en local"]
+  end
+  identity -.->|"mail.send"| rabbitmq
+
+  inventory -->|"synchro du catalogue"| external["TCGdex, Cardmarket"]
+
+  subgraph gMedia["media, pas encore relayé par la gateway"]
+    media["media-service<br/>photos"] --> mediaDb[("media-db")]
+    media --> s3[("S3 / MinIO")]
+  end
+```
+
+Flèche pleine : appel HTTP synchrone. Flèche pointillée : événement publié
+dans RabbitMQ. media-service n'est pas encore relayé par la gateway : l'envoi
+de photos n'est pas branché dans le frontend.
+
+Les services métier s'appellent aussi entre eux, en HTTP :
+
+```mermaid
+flowchart LR
+  sales["sales-service"] --> purchase["purchase-service"]
+  sales --> inventory["inventory-service"]
+  purchase --> inventory
+  sales --> identity["identity-service"]
+  purchase --> identity
+  inventory --> identity
+```
+
+## Services et rôles
+
+| Service           | Techno               | Base                    | Port (dev) | Rôle                                                                                           |
+| ----------------- | -------------------- | ----------------------- | ---------- | ---------------------------------------------------------------------------------------------- |
+| frontend          | Angular 22, nginx    | —                       | 4200       | Interface ; en prod, nginx sert l'application et relaie `/api/` à la gateway                   |
+| api-gateway       | NestJS 11            | —                       | 3000       | Seul point d'entrée HTTP : cookies de session, authentification, routage vers les services     |
+| identity-service  | NestJS 11, Prisma 7  | PostgreSQL              | 3001       | Comptes, confirmation d'e-mail, sessions, organisations, groupes, permissions, invitations     |
+| inventory-service | NestJS 11, Prisma 7  | PostgreSQL              | 3002       | Catalogue Pokémon global (TCGdex, prix Cardmarket, historique) et stock de chaque organisation |
+| purchase-service  | NestJS 11, Prisma 7  | PostgreSQL              | 3003       | Achats en lots, répartition du coût entre les exemplaires, capital immobilisé                  |
+| sales-service     | NestJS 11, Prisma 7  | PostgreSQL              | 3004       | Ventes, répartition du prix et des frais, marge sur le coût d'achat                            |
+| media-service     | NestJS 11, Prisma 7  | PostgreSQL + S3 (MinIO) | 3006       | Upload de photos par POST pré-signé                                                            |
+| mail-service      | Python 3.14, FastAPI | —                       | 3007       | Consumer RabbitMQ : envoie les e-mails (confirmation de compte, invitation) par SMTP           |
+
+Chaque dossier racine est un projet indépendant : son `package.json` (ou
+`pyproject.toml`), son `Dockerfile`, son `compose.yaml`, sa base. Aucun code
+n'est partagé entre les services.
+
+## Stack technique
+
+| Domaine     | Choix                                                                  |
+| ----------- | ---------------------------------------------------------------------- |
+| Langages    | TypeScript 6 (Node 26), Python 3.14                                    |
+| Frontend    | Angular 22, components standalone, signals, icônes Lucide              |
+| Services    | NestJS 11, Prisma 7 (driver adapter `pg`), FastAPI, aio-pika           |
+| Données     | PostgreSQL 17 (une base par service), S3 / MinIO pour les fichiers     |
+| Messaging   | RabbitMQ 4                                                             |
+| Conteneurs  | Docker, Docker Compose (dev), Docker Swarm (démo)                      |
+| Qualité     | Jest, Vitest, pytest, ESLint, ruff, Prettier, Lefthook, GitHub Actions |
+| Doc des API | Swagger sur `/api/docs` de chaque service                              |
+
+## Communication entre services
+
+### Une requête authentifiée
+
+La gateway est le seul composant qui lit le cookie `session`. Elle le fait
+vérifier par identity, puis transmet l'utilisateur au service en en-têtes. Les
+services ne croient ces en-têtes que s'ils portent le token interne
+(`x-internal-token`) : sans lui, n'importe qui pourrait envoyer un `x-user-id`.
+
+```mermaid
+sequenceDiagram
+  participant B as Navigateur
+  participant G as api-gateway
+  participant I as identity-service
+  participant P as purchase-service
+
+  B->>G: GET /api/organizations/{id}/purchases (cookie session)
+  G->>I: GET /api/sessions/current (Bearer token)
+  I-->>G: utilisateur, permissions de l'équipe
+  G->>P: GET .../purchases (x-internal-token, x-user-id)
+  P->>I: permissions de l'utilisateur dans l'organisation
+  I-->>P: permissions (404 si non-membre)
+  P-->>G: achats
+  G-->>B: achats
+```
+
+Les permissions restent dans les services : chacun demande à identity celles
+de l'utilisateur dans l'organisation, puis décide (lecture pour un membre,
+écriture avec `PURCHASE_MANAGE`, `SALE_MANAGE` ou `INVENTORY_MANAGE`).
+
+### Appels synchrones
+
+Quand l'appelant a besoin de la réponse : `fetch` natif, délai de 5 s, URL du
+service en variable d'environnement.
+
+| Appelant          | Appelé            | Pour                                                       |
+| ----------------- | ----------------- | ---------------------------------------------------------- |
+| api-gateway       | tous              | relayer les requêtes du frontend                           |
+| inventory-service | identity-service  | permissions                                                |
+| purchase-service  | identity-service  | permissions                                                |
+| purchase-service  | inventory-service | créer et retirer les exemplaires d'un achat, prix du stock |
+| sales-service     | identity-service  | permissions                                                |
+| sales-service     | inventory-service | lire, sortir et remettre les exemplaires vendus            |
+| sales-service     | purchase-service  | coût d'achat des exemplaires vendus                        |
+
+### Appels asynchrones (RabbitMQ)
+
+Quand l'appelant n'attend pas le résultat. identity publie un événement
+`mail.send` dans la file durable `mail-service` ; mail-service le consomme.
+
+```mermaid
+sequenceDiagram
+  participant I as identity-service
+  participant Q as RabbitMQ (file mail-service)
+  participant M as mail-service
+  participant S as SMTP
+
+  I->>Q: mail.send { eventId, mail } (sans attendre)
+  Note over I: un échec de publication est loggé<br/>et n'annule pas le signup
+  Q->>M: message
+  M->>M: eventId déjà vu ? ignoré
+  M->>S: e-mail (template, liens construits avec APP_URL)
+  alt envoyé
+    M->>Q: ack
+  else panne SMTP
+    M->>Q: nack, remis en file après 5 s
+  else message invalide ou refusé (5xx)
+    M->>Q: rejet
+  end
+```
+
+## Cohérence entre services
+
+Chaque service a sa base : un achat ou une vente touche deux bases sans
+transaction commune. Une saga simple les garde cohérentes : chaque étape a sa
+compensation, et l'appelant choisit les ids des exemplaires pour pouvoir
+défaire ce qu'il a demandé, même sans réponse.
+
+### Enregistrer un achat
+
+```mermaid
+sequenceDiagram
+  participant P as purchase-service
+  participant V as inventory-service
+  participant D as purchase-db
+
+  P->>P: choisit les ids des exemplaires
+  P->>V: POST inventory/batch (un exemplaire par unité, tout ou rien)
+  V-->>P: exemplaires créés, avec leur Price Trend
+  P->>P: répartit le prix et les frais au prorata du Price Trend
+  P->>D: enregistre l'achat et ses lignes
+  alt l'achat échoue (ou inventory ne répond pas)
+    P->>V: DELETE inventory/batch (ids choisis)
+    Note over P: un retrait en échec est loggé
+  end
+```
+
+### Enregistrer une vente
+
+L'ordre est inverse : la vente est enregistrée d'abord, car l'unicité de
+l'exemplaire dans les ventes empêche de vendre deux fois le même.
+
+```mermaid
+sequenceDiagram
+  participant S as sales-service
+  participant V as inventory-service
+  participant P as purchase-service
+  participant D as sales-db
+
+  S->>V: exemplaires au stock ?
+  S->>P: coût d'achat des exemplaires
+  S->>D: enregistre la vente (exemplaire unique : 409 si déjà vendu)
+  S->>V: DELETE inventory/batch (requireAll : tout ou rien)
+  alt refus ou pas de réponse
+    S->>D: annule la vente
+    Note over S: sans réponse, les ids sont loggés
+  end
+```
+
+Supprimer un achat retire ses exemplaires du stock ; supprimer une vente les y
+remet, sauf ceux dont l'achat a été supprimé entre-temps.
+
+## Données
+
+| Base         | Contenu                                                                               |
+| ------------ | ------------------------------------------------------------------------------------- |
+| identity-db  | `User`, `Session`, `EmailConfirmation`, `Organization`, membres, groupes, invitations |
+| inventory-db | `Product`, `CardmarketProduct`, `PriceSnapshot`, `InventoryItem`, `CatalogReport`     |
+| purchase-db  | `Purchase`, `PurchaseLine`                                                            |
+| sales-db     | `Sale`, `SaleLine`                                                                    |
+| media-db     | `MediaAsset` (le fichier est dans S3)                                                 |
+
+Une ligne d'achat ou de vente copie le produit et l'état de son exemplaire :
+elle reste lisible quand l'exemplaire quitte le stock, sans appel à inventory.
+Dans la stack de démo, chaque base a une replica en lecture seule (streaming
+replication) pour les lectures fréquentes qui tolèrent un léger retard.
+
+## Déploiement
+
+| Environnement | Commande                     | Contenu                                                                |
+| ------------- | ---------------------------- | ---------------------------------------------------------------------- |
+| Dev           | `make docker-dev-up-rebuild` | Docker Compose, hot reload, un Postgres par service, MinIO, Mailpit    |
+| Démo          | `make docker-swarm-deploy`   | Docker Swarm, images de prod, replicas de base, autoscaling sur le CPU |
+
+La CI (GitHub Actions) lance Prettier, ESLint, puis le build et les tests de
+chaque projet à chaque pull request.
+
+## Limites et pistes d'amélioration
+
+- **Un seul flux asynchrone** : achats et ventes appellent inventory en
+  synchrone. Une panne d'inventory bloque les achats et les ventes. Publier des
+  événements (exemplaire vendu, achat enregistré) découplerait les services.
+- **Pas d'outbox** : si un service s'arrête entre deux étapes d'une saga, seul
+  le log garde les ids à corriger à la main.
+- **Permissions demandées à identity à chaque requête** : identity est sur le
+  chemin de toutes les requêtes, sans cache.
+- **media-service non exposé** : la gateway ne le relaie pas encore.
+- **inventory-service à une instance** : la synchro du catalogue tourne dans
+  chaque instance.
+- **État en mémoire** : le blocage du login après 5 échecs et les `eventId`
+  déjà traités par mail-service sont propres à chaque instance.
+- **Une seule machine en démo** : un master Postgres par service, sans
+  bascule automatique ; Swarm ne remplace pas un cluster de plusieurs nœuds.

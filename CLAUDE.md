@@ -7,7 +7,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 LagonaDeck : ERP de flipping de cartes TCG. Pas de monorepo : chaque dossier
 racine est un projet indépendant, avec son `package.json` (`pyproject.toml`
 pour mail-service), son lockfile, son `Dockerfile` et son `compose.yaml`, sans
-code partagé.
+code partagé. Schémas, rôles des services, flux et limites :
+`docs/architecture.md`.
 
 **Stack** : TypeScript 6, Node 26, NestJS 11, Prisma 7 (PostgreSQL 17, driver
 adapter `@prisma/adapter-pg`), Angular 22, S3/MinIO, jest + ts-jest, Prettier,
