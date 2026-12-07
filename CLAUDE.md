@@ -251,7 +251,9 @@ mail-service, ruff puis pytest via uv.
     loggés ;
   - supprimer une vente remet ses exemplaires au stock avec leurs ids
     (correction de saisie ou retour), sauf ceux qui y sont déjà et ceux dont
-    l'achat a été supprimé depuis la vente.
+    l'achat a été supprimé depuis la vente ;
+  - une vente ne change plus après sa création : son détail est lu sur la
+    replica, puis sur le master s'il n'y est pas encore.
 - **mail** :
   - les liens des e-mails sont construits par mail-service à partir de
     `APP_URL`, jamais reçus de l'appelant ; les valeurs saisies par les

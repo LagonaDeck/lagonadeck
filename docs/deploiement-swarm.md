@@ -32,7 +32,7 @@ avec un tag unique (date et heure), et Swarm remplace les tasks sans coupure.
 
 Dans Docker Desktop, les conteneurs sont groupés par service, avec leurs
 bases : `lagonadeck-identity`, `lagonadeck-inventory`, `lagonadeck-purchase`,
-`lagonadeck-api-gateway`, `lagonadeck-mail`, `lagonadeck-frontend` et
+`lagonadeck-sales`, `lagonadeck-api-gateway`, `lagonadeck-mail`, `lagonadeck-frontend` et
 `lagonadeck-autoscaler`.
 
 ## Architecture
@@ -71,6 +71,12 @@ flowchart LR
     purchaseReplica[("purchase-db-replica<br/>1 à 4")]
   end
 
+  subgraph gSales["lagonadeck-sales"]
+    sales["sales-service<br/>1 à 4"]
+    salesDb[("sales-db<br/>master")]
+    salesReplica[("sales-db-replica<br/>1 à 4")]
+  end
+
   subgraph gMail["lagonadeck-mail"]
     rabbitmq[["rabbitmq"]]
     mail["mail-service"]
@@ -81,9 +87,13 @@ flowchart LR
   gateway --> identity
   gateway --> inventory
   gateway --> purchase
+  gateway --> sales
   inventory --> identity
   purchase --> identity
   purchase --> inventory
+  sales --> identity
+  sales --> inventory
+  sales --> purchase
 
   identity --> identityDb
   identity --> identityReplica
@@ -94,6 +104,9 @@ flowchart LR
   purchase --> purchaseDb
   purchase --> purchaseReplica
   purchaseDb -. "streaming" .-> purchaseReplica
+  sales --> salesDb
+  sales --> salesReplica
+  salesDb -. "streaming" .-> salesReplica
 
   identity -->|"mail.send"| rabbitmq --> mail --> mailpit
 ```
@@ -129,8 +142,8 @@ les 100 requêtes.
 
 ## Bases : master et replicas
 
-Chaque service a son master (`identity-db`, `inventory-db`, `purchase-db`) et sa
-replica (`<service>-db-replica`). Les écritures et la plupart des lectures vont
+Chaque service a son master (`identity-db`, `inventory-db`, `purchase-db`,
+`sales-db`) et sa replica (`<service>-db-replica`). Les écritures et la plupart des lectures vont
 au master ; quelques lectures fréquentes vont à la replica.
 
 ### Vie d'une replica
@@ -168,9 +181,10 @@ Seules les lectures qui le tolèrent y vont :
 | identity  | `findSession`, appelée à chaque requête authentifiée | relue sur le master                                                          |
 | inventory | recherche dans le catalogue                          | sans objet : un produit tout juste modifié peut arriver avec un léger retard |
 | purchase  | détail d'un achat, coût d'un exemplaire              | relue sur le master                                                          |
+| sales     | détail d'une vente                                   | relue sur le master                                                          |
 
-Un achat ne change plus après sa création : s'il est sur la replica, il est
-identique au master.
+Un achat ou une vente ne change plus après sa création : la replica en a la
+même version que le master, ou ne l'a pas encore.
 
 ```mermaid
 sequenceDiagram
@@ -222,8 +236,9 @@ flowchart TD
   follow["pour chaque service avec le label<br/>autoscale.follow : autant d'instances<br/>que le service suivi"] --> tick
 ```
 
-- `autoscale.max: 4` : api-gateway, identity-service et purchase-service.
-- `autoscale.follow: <service>` : les trois replicas de base.
+- `autoscale.max: 4` : api-gateway, identity-service, purchase-service et
+  sales-service.
+- `autoscale.follow: <service>` : les quatre replicas de base.
 - Une task démarrée depuis moins d'une minute est ignorée : son CPU est celui du
   démarrage (Node, migrations), pas de la charge.
 - inventory-service reste à 1 instance : chaque task lancerait sa propre
