@@ -197,18 +197,25 @@ export class InvitationService {
     tx: Prisma.TransactionClient,
     user: { id: string; email: string },
   ): Promise<void> {
+    // Après un changement d'adresse, le compte peut déjà être membre ou invité
+    // d'une organisation qui a aussi invité sa nouvelle adresse.
     const emailInvitations = await tx.emailInvitation.findMany({
-      where: { email: user.email },
+      where: {
+        email: user.email,
+        organization: { members: { none: { userId: user.id } } },
+      },
     });
-    if (emailInvitations.length === 0) return;
 
-    await tx.invitation.createMany({
-      data: emailInvitations.map(({ organizationId, invitedById }) => ({
-        organizationId,
-        userId: user.id,
-        invitedById,
-      })),
-    });
+    if (emailInvitations.length > 0) {
+      await tx.invitation.createMany({
+        data: emailInvitations.map(({ organizationId, invitedById }) => ({
+          organizationId,
+          userId: user.id,
+          invitedById,
+        })),
+        skipDuplicates: true,
+      });
+    }
     await tx.emailInvitation.deleteMany({ where: { email: user.email } });
   }
 

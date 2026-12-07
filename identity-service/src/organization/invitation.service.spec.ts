@@ -364,11 +364,29 @@ describe('InvitationService', () => {
           { organizationId: 'org-1', userId: 'user-9', invitedById: 'user-1' },
           { organizationId: 'org-2', userId: 'user-9', invitedById: 'user-3' },
         ],
+        skipDuplicates: true,
       });
       expect(prisma.emailInvitation.deleteMany).toHaveBeenCalledWith({
         where: { email: 'newcomer@example.com' },
       });
       expect(prisma.organizationMember.create).not.toHaveBeenCalled();
+    });
+
+    it('ignore les organisations dont le compte est déjà membre, et retire leurs invitations par e-mail', async () => {
+      await service.claimEmailInvitations(prisma as never, {
+        id: 'user-9',
+        email: 'changed@example.com',
+      });
+
+      expect(prisma.emailInvitation.findMany).toHaveBeenCalledWith({
+        where: {
+          email: 'changed@example.com',
+          organization: { members: { none: { userId: 'user-9' } } },
+        },
+      });
+      expect(prisma.emailInvitation.deleteMany).toHaveBeenCalledWith({
+        where: { email: 'changed@example.com' },
+      });
     });
 
     it("ne fait rien sans invitation pour l'adresse", async () => {
