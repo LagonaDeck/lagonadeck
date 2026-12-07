@@ -352,4 +352,3 @@ Une mise à jour bloquée se voit avec
 - **inventory-service** reste à 1 instance (synchronisation du catalogue).
 - **Throttle du login** en mémoire : avec plusieurs instances d'identity, chaque
   instance compte ses propres échecs.
-- **media-service** n'est pas déployé dans le stack.

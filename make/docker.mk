@@ -12,7 +12,7 @@ docker-dev-down: ## Arrête les conteneurs de développement
 docker-dev-restart: ## Redémarre les conteneurs de développement
 	@docker compose -f dev.compose.yaml restart
 
-docker-dev-clean: ## Arrête les conteneurs et efface toutes les données (bases et MinIO)
+docker-dev-clean: ## Arrête les conteneurs et efface toutes les données des bases
 	@docker compose -f dev.compose.yaml down --volumes
 
 # Un tag par déploiement : avec la même image, `docker stack deploy` ne relance rien.

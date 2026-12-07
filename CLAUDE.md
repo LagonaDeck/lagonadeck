@@ -11,7 +11,7 @@ code partagé. Schémas, rôles des services, flux et limites :
 `docs/architecture.md`.
 
 **Stack** : TypeScript 6, Node 26, NestJS 11, Prisma 7 (PostgreSQL 17, driver
-adapter `@prisma/adapter-pg`), Angular 22, S3/MinIO, jest + ts-jest, Prettier,
+adapter `@prisma/adapter-pg`), Angular 22, jest + ts-jest, Prettier,
 Docker Compose. mail-service : Python 3.14, FastAPI, uv, pytest, ruff.
 
 **Structure** :
@@ -36,8 +36,6 @@ Docker Compose. mail-service : Python 3.14, FastAPI, uv, pytest, ruff.
 - `identity-service/` : NestJS + Prisma, utilisateurs (`/api/users`), sessions
   (`/api/sessions`), organisations, groupes et invitations
   (`/api/organizations`).
-- `media-service/` : NestJS + Prisma + S3, upload par POST pré-signé
-  (`/api/media`).
 - `inventory-service/` : NestJS + Prisma, catalogue Pokémon global
   (`/api/products`, TCGdex et Cardmarket) et stock de chaque organisation
   (`/api/organizations/:organizationId/inventory`).
@@ -58,10 +56,10 @@ Docker Compose. mail-service : Python 3.14, FastAPI, uv, pytest, ruff.
 ```bash
 make                                 # = make help : tableaux des commandes par catégorie
 make install                         # npm install dans chaque projet + hooks lefthook
-make build                           # build des 7 projets
-make test                            # tests du frontend, d'identity-service, media-service, inventory-service, purchase-service, sales-service et mail-service
+make build                           # build des 6 projets
+make test                            # tests du frontend, d'identity-service, inventory-service, purchase-service, sales-service et mail-service
 make format                          # Prettier sur tout le dépôt, ruff format pour mail-service
-make lint                            # ESLint dans les 7 projets, ruff pour mail-service
+make lint                            # ESLint dans les 6 projets, ruff pour mail-service
 make quality                         # make format puis make lint
 make docker-dev-up-rebuild           # tout le système en arrière-plan (dev.compose.yaml fait un include: des composes des projets)
 make docker-dev-down                 # arrête la stack
@@ -74,7 +72,7 @@ Dans le dossier d'un projet :
 ```bash
 npm run start:dev                    # frontend : npm start
 npm run build                        # services : prisma generate && nest build → dist/main.js
-npm test                             # frontend (Vitest), identity-service, media-service, inventory-service, purchase-service, sales-service
+npm test                             # frontend (Vitest), identity-service, inventory-service, purchase-service, sales-service
 npm run lint                         # ESLint (services Prisma : prisma generate d'abord)
 npx jest src/user.service.spec.ts    # un fichier de test (après un premier npx prisma generate)
 npx jest -t "nom du test"            # un test par nom
@@ -105,7 +103,7 @@ mail-service, ruff puis pytest via uv.
   (prefix `api`, `ValidationPipe` en whitelist + forbidNonWhitelisted, Swagger
   sur `/api/docs`). Un fichier par rôle : `*.controller.ts`, `*.service.ts`,
   et tous les DTO dans `*.dto.ts`. Pas de modules Nest intermédiaires.
-  media-service, inventory-service, purchase-service et sales-service sont à plat ; identity-service range chaque domaine dans un
+  inventory-service, purchase-service et sales-service sont à plat ; identity-service range chaque domaine dans un
   dossier (`user/`, `session/`, `organization/`), avec `models/dtos/` et
   `utils/`.
 - **tsconfig des services Prisma** : `tsconfig.json` inclut les specs (pour
@@ -155,13 +153,7 @@ mail-service, ruff puis pytest via uv.
   - login bloqué 15 min après 5 échecs pour un même email
     (`LoginThrottleService`, en mémoire) ; sessions expirées et comptes jamais
     confirmés dont le lien a expiré (sauf s'ils sont membres d'une
-    organisation) purgés toutes les heures par un `setInterval`, comme les
-    médias PENDING.
-- **media** :
-  - le client S3 vit dans `MediaService` ;
-  - type et taille sont figés dans la policy du POST pré-signé, puis
-    revérifiés par `HeadObject` à `confirm` ;
-  - un `setInterval` purge les médias `PENDING` expirés.
+    organisation) purgés toutes les heures par un `setInterval`.
 - **inventory** (Pokémon uniquement) :
   - catalogue `Product` : une carte est identifiée par son set et son numéro,
     depuis TCGdex (archive `cards-database`, `tcgdexId` = `<langue>/<set>-<numéro>`,
@@ -290,8 +282,8 @@ mail-service, ruff puis pytest via uv.
     démarrage, d'où `prisma` en `dependencies`) ; le frontend est servi par
     nginx en prod ;
     mail-service : `uv sync --locked` puis uvicorn (`--reload` en dev) ;
-  - chaque compose de service déclare son propre Postgres (et MinIO pour
-    media, Mailpit et RabbitMQ pour mail-service).
+  - chaque compose de service déclare son propre Postgres (et Mailpit et
+    RabbitMQ pour mail-service).
 - **npm 11** : `allowScripts` n'autorise que `prisma` et `@prisma/engines`.
 
 ## Commentaires et lisibilité

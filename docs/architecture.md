@@ -45,16 +45,10 @@ flowchart TB
   identity -.->|"mail.send"| rabbitmq
 
   inventory -->|"synchro du catalogue"| external["TCGdex, Cardmarket"]
-
-  subgraph gMedia["media, pas encore relayé par la gateway"]
-    media["media-service<br/>photos"] --> mediaDb[("media-db")]
-    media --> s3[("S3 / MinIO")]
-  end
 ```
 
 Flèche pleine : appel HTTP synchrone. Flèche pointillée : événement publié
-dans RabbitMQ. media-service n'est pas encore relayé par la gateway : l'envoi
-de photos n'est pas branché dans le frontend.
+dans RabbitMQ.
 
 Les services métier s'appellent aussi entre eux, en HTTP :
 
@@ -70,16 +64,15 @@ flowchart LR
 
 ## Services et rôles
 
-| Service           | Techno               | Base                    | Port (dev) | Rôle                                                                                           |
-| ----------------- | -------------------- | ----------------------- | ---------- | ---------------------------------------------------------------------------------------------- |
-| frontend          | Angular 22, nginx    | —                       | 4200       | Interface ; en prod, nginx sert l'application et relaie `/api/` à la gateway                   |
-| api-gateway       | NestJS 11            | —                       | 3000       | Seul point d'entrée HTTP : cookies de session, authentification, routage vers les services     |
-| identity-service  | NestJS 11, Prisma 7  | PostgreSQL              | 3001       | Comptes, confirmation d'e-mail, sessions, organisations, groupes, permissions, invitations     |
-| inventory-service | NestJS 11, Prisma 7  | PostgreSQL              | 3002       | Catalogue Pokémon global (TCGdex, prix Cardmarket, historique) et stock de chaque organisation |
-| purchase-service  | NestJS 11, Prisma 7  | PostgreSQL              | 3003       | Achats en lots, répartition du coût entre les exemplaires, capital immobilisé                  |
-| sales-service     | NestJS 11, Prisma 7  | PostgreSQL              | 3004       | Ventes, répartition du prix et des frais, marge sur le coût d'achat                            |
-| media-service     | NestJS 11, Prisma 7  | PostgreSQL + S3 (MinIO) | 3006       | Upload de photos par POST pré-signé                                                            |
-| mail-service      | Python 3.14, FastAPI | —                       | 3007       | Consumer RabbitMQ : envoie les e-mails (confirmation de compte, invitation) par SMTP           |
+| Service           | Techno               | Base       | Port (dev) | Rôle                                                                                           |
+| ----------------- | -------------------- | ---------- | ---------- | ---------------------------------------------------------------------------------------------- |
+| frontend          | Angular 22, nginx    | —          | 4200       | Interface ; en prod, nginx sert l'application et relaie `/api/` à la gateway                   |
+| api-gateway       | NestJS 11            | —          | 3000       | Seul point d'entrée HTTP : cookies de session, authentification, routage vers les services     |
+| identity-service  | NestJS 11, Prisma 7  | PostgreSQL | 3001       | Comptes, confirmation d'e-mail, sessions, organisations, groupes, permissions, invitations     |
+| inventory-service | NestJS 11, Prisma 7  | PostgreSQL | 3002       | Catalogue Pokémon global (TCGdex, prix Cardmarket, historique) et stock de chaque organisation |
+| purchase-service  | NestJS 11, Prisma 7  | PostgreSQL | 3003       | Achats en lots, répartition du coût entre les exemplaires, capital immobilisé                  |
+| sales-service     | NestJS 11, Prisma 7  | PostgreSQL | 3004       | Ventes, répartition du prix et des frais, marge sur le coût d'achat                            |
+| mail-service      | Python 3.14, FastAPI | —          | 3007       | Consumer RabbitMQ : envoie les e-mails (confirmation de compte, invitation) par SMTP           |
 
 Chaque dossier racine est un projet indépendant : son `package.json` (ou
 `pyproject.toml`), son `Dockerfile`, son `compose.yaml`, sa base. Aucun code
@@ -92,7 +85,7 @@ n'est partagé entre les services.
 | Langages    | TypeScript 6 (Node 26), Python 3.14                                    |
 | Frontend    | Angular 22, components standalone, signals, icônes Lucide              |
 | Services    | NestJS 11, Prisma 7 (driver adapter `pg`), FastAPI, aio-pika           |
-| Données     | PostgreSQL 17 (une base par service), S3 / MinIO pour les fichiers     |
+| Données     | PostgreSQL 17 (une base par service)                                   |
 | Messaging   | RabbitMQ 4                                                             |
 | Conteneurs  | Docker, Docker Compose (dev), Docker Swarm (démo)                      |
 | Qualité     | Jest, Vitest, pytest, ESLint, ruff, Prettier, Lefthook, GitHub Actions |
@@ -228,7 +221,6 @@ remet, sauf ceux dont l'achat a été supprimé entre-temps.
 | inventory-db | `Product`, `CardmarketProduct`, `PriceSnapshot`, `InventoryItem`, `CatalogReport`     |
 | purchase-db  | `Purchase`, `PurchaseLine`                                                            |
 | sales-db     | `Sale`, `SaleLine`                                                                    |
-| media-db     | `MediaAsset` (le fichier est dans S3)                                                 |
 
 Une ligne d'achat ou de vente copie le produit et l'état de son exemplaire :
 elle reste lisible quand l'exemplaire quitte le stock, sans appel à inventory.
@@ -239,7 +231,7 @@ replication) pour les lectures fréquentes qui tolèrent un léger retard.
 
 | Environnement | Commande                     | Contenu                                                                |
 | ------------- | ---------------------------- | ---------------------------------------------------------------------- |
-| Dev           | `make docker-dev-up-rebuild` | Docker Compose, hot reload, un Postgres par service, MinIO, Mailpit    |
+| Dev           | `make docker-dev-up-rebuild` | Docker Compose, hot reload, un Postgres par service, Mailpit           |
 | Démo          | `make docker-swarm-deploy`   | Docker Swarm, images de prod, replicas de base, autoscaling sur le CPU |
 
 La CI (GitHub Actions) lance Prettier, ESLint, puis le build et les tests de
@@ -254,7 +246,6 @@ chaque projet à chaque pull request.
   le log garde les ids à corriger à la main.
 - **Permissions demandées à identity à chaque requête** : identity est sur le
   chemin de toutes les requêtes, sans cache.
-- **media-service non exposé** : la gateway ne le relaie pas encore.
 - **inventory-service à une instance** : la synchro du catalogue tourne dans
   chaque instance.
 - **État en mémoire** : le blocage du login après 5 échecs et les `eventId`

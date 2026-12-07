@@ -26,9 +26,8 @@ Les données du marché peuvent être utilisées afin de comparer le coût d'acq
 - Tableau de bord personnalisable : valeur du stock, capital investi et
   immobilisé, bénéfice potentiel, stock dormant
 
-À venir : ROI et analyse des performances, photos des cartes (media-service
-est prêt, mais pas encore relayé par la gateway), alertes de prix et de stock
-dormant.
+À venir : ROI et analyse des performances, photos des cartes, alertes de prix
+et de stock dormant.
 
 ## Architecture
 
@@ -41,7 +40,6 @@ Un projet indépendant par dossier, sans monorepo ni lib partagée :
 frontend/           Angular, appelle uniquement l'api-gateway
 api-gateway/        NestJS, seul point d'entrée HTTP (sans base)
 identity-service/   NestJS + Prisma : utilisateurs
-media-service/      NestJS + Prisma + object storage S3 : médias
 inventory-service/  NestJS + Prisma : catalogue Pokémon (TCGdex, prix Cardmarket), stock des organisations
 purchase-service/   NestJS + Prisma : achats et lots, répartition de leur coût entre les exemplaires
 sales-service/      NestJS + Prisma : ventes, sortie du stock et marge sur le coût d'achat
@@ -64,8 +62,8 @@ make docker-dev-up-rebuild   # arrêt : make docker-dev-down
 ```
 
 Lance le frontend (4200), l'api-gateway (3000), identity-service (3001),
-inventory-service (3002), purchase-service (3003), sales-service (3004), media-service (3006) et mail-service (3007) en hot reload,
-avec un Postgres par service, MinIO (console sur 9001), RabbitMQ (interface sur
+inventory-service (3002), purchase-service (3003), sales-service (3004) et mail-service (3007) en hot reload,
+avec un Postgres par service, RabbitMQ (interface sur
 http://localhost:15672, lagonadeck / lagonadeck) et Mailpit, qui garde
 tous les e-mails envoyés (http://localhost:8025). Les migrations Prisma sont appliquées au démarrage. Chaque
 projet a son propre `compose.yaml` (service + sa base) : `docker compose up`
