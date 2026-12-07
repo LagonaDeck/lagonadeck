@@ -2,14 +2,15 @@ import { Inject, Injectable } from '@nestjs/common';
 import { Prisma, PrismaClient } from './generated/prisma/client';
 import { NotificationType } from './generated/prisma/enums';
 import { IdentityService } from './identity.service';
-import { AlertMail, MailService } from './mail.service';
+import { MailService, NotificationMail } from './mail.service';
 import { NotificationsDto } from './notification.dto';
 
 const LATEST = 20;
 
-const MAIL_TEMPLATES: Record<NotificationType, AlertMail['template']> = {
+const MAIL_TEMPLATES: Record<NotificationType, NotificationMail['template']> = {
   STOCK_DORMANT: 'stock-dormant',
   PRICE_RISING: 'price-rising',
+  MONTHLY_REPORT: 'monthly-report',
 };
 
 export type OrganizationEvent = { eventId: string; organizationId: string } & {
@@ -41,12 +42,11 @@ export class NotificationService {
     if (count === 0) return;
     for (const { username, email } of organization.members) {
       this.mail.send({
+        ...data,
         template: MAIL_TEMPLATES[type],
         to: email,
         username,
         organizationName: organization.name,
-        count: data.count,
-        products: data.products,
       });
     }
   }

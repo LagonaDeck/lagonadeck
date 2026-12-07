@@ -8,6 +8,7 @@ import { AlertService } from './alert.service';
 import { CatalogSyncController } from './catalog-sync.controller';
 import { CatalogSyncService } from './catalog-sync.service';
 import { PrismaClient } from './generated/prisma/client';
+import { InternalController } from './internal.controller';
 import { InternalGuard } from './internal.guard';
 import { IdentityService } from './identity.service';
 import { InventoryController } from './inventory.controller';
@@ -32,6 +33,7 @@ const prismaClient = (connectionString?: string) =>
     InventoryController,
     CatalogSyncController,
     AlertController,
+    InternalController,
   ],
   providers: [
     IdentityService,

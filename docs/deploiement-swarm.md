@@ -100,6 +100,9 @@ flowchart LR
   gateway --> notification
   inventory --> identity
   notification --> identity
+  notification --> inventory
+  notification --> purchase
+  notification --> sales
   purchase --> identity
   purchase --> inventory
   sales --> identity
@@ -123,6 +126,7 @@ flowchart LR
   identity -->|"mail.send"| rabbitmq --> mail --> mailpit
   notification -->|"mail.send"| rabbitmq
   scheduler -->|"catalog.sync, alerts.check"| rabbitmq --> inventory
+  scheduler -->|"report.monthly"| rabbitmq
   inventory -->|"stock.dormant, price.rising"| rabbitmq --> notification
 ```
 
@@ -258,9 +262,9 @@ flowchart TD
 - Une task démarrée depuis moins d'une minute est ignorée : son CPU est celui du
   démarrage (Node, migrations), pas de la charge.
 - Le scheduler reste à 1 instance : il publie `catalog.sync` toutes les heures
-  et `alerts.check` chaque matin dans la file `inventory-service`, et RabbitMQ
-  donne chaque événement à une seule task d'inventory, quel que soit leur
-  nombre.
+  et `alerts.check` chaque matin dans la file `inventory-service`, et
+  `report.monthly` le 1er dans la file `notification-service` ; RabbitMQ donne
+  chaque événement à une seule task, quel que soit leur nombre.
 - Réglages (variables d'env de l'autoscaler) : `INTERVAL=5`, `CPU_TARGET=20`,
   `COOLDOWN=20`.
 

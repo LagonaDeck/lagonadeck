@@ -21,7 +21,7 @@ describe('EventController', () => {
   it("n'acquitte stock.dormant qu'une fois la notification enregistrée", async () => {
     const create = jest.fn().mockResolvedValue(undefined);
 
-    await new EventController({ create } as never).stockDormant(
+    await new EventController({ create } as never, {} as never).stockDormant(
       event,
       context as never,
     );
@@ -33,7 +33,7 @@ describe('EventController', () => {
   it('enregistre price.rising comme une hausse de prix', async () => {
     const create = jest.fn().mockResolvedValue(undefined);
 
-    await new EventController({ create } as never).priceRising(
+    await new EventController({ create } as never, {} as never).priceRising(
       event,
       context as never,
     );
@@ -42,11 +42,25 @@ describe('EventController', () => {
     expect(channel.ack).toHaveBeenCalledWith(message);
   });
 
+  it("n'acquitte report.monthly qu'une fois le mois résumé", async () => {
+    const sendMonthly = jest.fn().mockResolvedValue(undefined);
+
+    await new EventController(
+      {} as never,
+      {
+        sendMonthly,
+      } as never,
+    ).monthlyReport({ month: '2026-11' }, context as never);
+
+    expect(sendMonthly).toHaveBeenCalledWith('2026-11');
+    expect(channel.ack).toHaveBeenCalledWith(message);
+  });
+
   it("remet l'événement en file 5 s après un échec d'écriture", async () => {
     jest.useFakeTimers();
     const create = jest.fn().mockRejectedValue(new Error('base indisponible'));
 
-    await new EventController({ create } as never).stockDormant(
+    await new EventController({ create } as never, {} as never).stockDormant(
       event,
       context as never,
     );

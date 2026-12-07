@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from decimal import Decimal
 from html import escape
 from pathlib import Path
 from string import Template
@@ -16,6 +17,20 @@ SingleLine = Annotated[str, Field(min_length=1, pattern=r"^[^\x00-\x1f\x7f]+$")]
 ProductName = Annotated[str, Field(min_length=1, max_length=200)]
 
 DORMANT_DAYS = 90
+MONTHS = (
+    "janvier",
+    "février",
+    "mars",
+    "avril",
+    "mai",
+    "juin",
+    "juillet",
+    "août",
+    "septembre",
+    "octobre",
+    "novembre",
+    "décembre",
+)
 
 
 @dataclass(frozen=True)
@@ -80,27 +95,42 @@ class WorkspaceInvitation(MailRequest):
         )
 
 
-# `count` exemplaires (stock inactif) ou produits (hausse), dont 3 au plus sont
-# nommés : le même texte que la cloche de l'app.
-class Alert(MailRequest):
+def plural(count: int, word: str) -> str:
+    return f"{count} {word}{'s' if count > 1 else ''}"
+
+
+# Comme l'app (fr-CH) : « 2 112.50 € », espaces insécables.
+def euros(amount: Decimal | float) -> str:
+    return f"{amount:,.2f}".replace(",", "\u202f") + "\u00a0€"
+
+
+# Les notifications de l'app, avec le même texte que la cloche.
+class Notification(MailRequest):
     username: Annotated[SingleLine, Field(max_length=30)]
     organization_name: Annotated[SingleLine, Field(max_length=100)]
-    count: int = Field(ge=1)
 
-    def alert(self, title: str, detail: str, names: list[str], link: str) -> Content:
-        products = f"{self.count} produit{'s' if self.count > 1 else ''}"
-        listed = ", ".join(names) + ("…" if self.count > len(names) else "")
+    def notification(self, title: str, summary: str, link: str) -> Content:
         return render(
-            "alert",
+            "notification",
             f"{title} sur {self.organization_name}",
             {
                 "title": title,
                 "username": self.username,
                 "organization": self.organization_name,
-                "summary": f"{products} {detail} : {listed}",
+                "summary": summary,
                 "link": link,
             },
         )
+
+
+# `count` exemplaires (stock inactif) ou produits (hausse), dont 3 au plus sont
+# nommés.
+class Alert(Notification):
+    count: int = Field(ge=1)
+
+    def summary(self, detail: str, names: list[str]) -> str:
+        listed = ", ".join(names) + ("…" if self.count > len(names) else "")
+        return f"{plural(self.count, 'produit')} {detail} : {listed}"
 
 
 class StockDormant(Alert):
@@ -109,10 +139,11 @@ class StockDormant(Alert):
 
     def content(self, app_url: str) -> Content:
         # Le widget « Stock dormant » du tableau de bord les liste.
-        return self.alert(
+        return self.notification(
             "Stock inactif",
-            f"en stock depuis plus de {DORMANT_DAYS} jours",
-            self.products,
+            self.summary(
+                f"en stock depuis plus de {DORMANT_DAYS} jours", self.products
+            ),
             f"{app_url}/app",
         )
 
@@ -126,7 +157,7 @@ class RisingPrice(BaseModel):
 
     def __str__(self) -> str:
         rise = round((self.trend / self.avg30 - 1) * 100)
-        return f"{self.name} {self.trend:.2f} € (+{rise} %)"
+        return f"{self.name} {euros(self.trend)} (+{rise} %)"
 
 
 class PriceRising(Alert):
@@ -134,16 +165,47 @@ class PriceRising(Alert):
     products: list[RisingPrice] = Field(min_length=1, max_length=3)
 
     def content(self, app_url: str) -> Content:
-        return self.alert(
+        return self.notification(
             "Hausse de prix",
-            "au-dessus de leur moyenne sur 30 jours",
-            [str(product) for product in self.products],
+            self.summary(
+                "au-dessus de leur moyenne sur 30 jours",
+                [str(product) for product in self.products],
+            ),
             f"{app_url}/app/inventory",
         )
 
 
+# Le mois `month` qui vient de finir, et la valeur du stock à sa fin.
+class MonthlyReport(Notification):
+    template: Literal["monthly-report"]
+    month: str = Field(pattern=r"^\d{4}-(0[1-9]|1[0-2])$")
+    sale_count: int = Field(ge=0)
+    revenue: Decimal
+    margin: Decimal
+    purchase_count: int = Field(ge=0)
+    purchase_total: Decimal
+    stock_count: int = Field(ge=0)
+    stock_value: Decimal
+
+    def content(self, app_url: str) -> Content:
+        year, month = self.month.split("-")
+        summary = (
+            f"En {MONTHS[int(month) - 1]} {year} : "
+            f"{plural(self.sale_count, 'vente')}, {euros(self.revenue)} de chiffre "
+            f"d'affaires et {euros(self.margin)} de marge ; "
+            f"{plural(self.purchase_count, 'achat')} pour "
+            f"{euros(self.purchase_total)}. Valeur du stock : "
+            f"{euros(self.stock_value)} pour {plural(self.stock_count, 'produit')}."
+        )
+        return self.notification("Résumé du mois", summary, f"{app_url}/app")
+
+
 Mail = Annotated[
-    AccountConfirmation | WorkspaceInvitation | StockDormant | PriceRising,
+    AccountConfirmation
+    | WorkspaceInvitation
+    | StockDormant
+    | PriceRising
+    | MonthlyReport,
     Field(discriminator="template"),
 ]
 

@@ -2,15 +2,13 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ClientRMQ } from '@nestjs/microservices';
 import { randomUUID } from 'node:crypto';
 
-export interface AlertMail {
-  template: 'stock-dormant' | 'price-rising';
+// Avec le détail de la notification (`data`), vérifié par mail-service.
+export type NotificationMail = {
+  template: 'stock-dormant' | 'price-rising' | 'monthly-report';
   to: string;
   username: string;
   organizationName: string;
-  // Détail de l'alerte publié par inventory, vérifié par mail-service.
-  count: unknown;
-  products: unknown;
-}
+} & Record<string, unknown>;
 
 @Injectable()
 export class MailService {
@@ -24,7 +22,7 @@ export class MailService {
 
   // Sans attendre l'envoi : la notification reste dans la cloche même si
   // l'e-mail n'est pas parti.
-  send(mail: AlertMail): void {
+  send(mail: NotificationMail): void {
     this.client.emit('mail.send', { eventId: randomUUID(), mail }).subscribe({
       error: (error) =>
         this.logger.error(`Échec de l'envoi de ${mail.template} : ${error}`),

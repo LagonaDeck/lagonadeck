@@ -6,6 +6,7 @@ import {
   NotificationService,
   type OrganizationEvent,
 } from './notification.service';
+import { ReportService } from './report.service';
 
 const RETRY_DELAY_MS = 5000;
 
@@ -14,7 +15,10 @@ const RETRY_DELAY_MS = 5000;
 export class EventController {
   private readonly logger = new Logger(EventController.name);
 
-  constructor(private readonly notificationService: NotificationService) {}
+  constructor(
+    private readonly notificationService: NotificationService,
+    private readonly reportService: ReportService,
+  ) {}
 
   @EventPattern('stock.dormant')
   stockDormant(
@@ -32,20 +36,46 @@ export class EventController {
     return this.save(NotificationType.PRICE_RISING, event, context);
   }
 
-  private async save(
+  // Publié par le scheduler : `month` (AAAA-MM) est le mois qui vient de finir.
+  @EventPattern('report.monthly')
+  monthlyReport(
+    @Payload() { month }: { month: string },
+    @Ctx() context: RmqContext,
+  ): Promise<void> {
+    return this.process(
+      `report.monthly ${month}`,
+      () => this.reportService.sendMonthly(month),
+      context,
+    );
+  }
+
+  private save(
     type: NotificationType,
     event: OrganizationEvent,
+    context: RmqContext,
+  ): Promise<void> {
+    return this.process(
+      type,
+      () => this.notificationService.create(type, event),
+      context,
+    );
+  }
+
+  private async process(
+    label: string,
+    handle: () => Promise<void>,
     context: RmqContext,
   ): Promise<void> {
     const channel = context.getChannelRef() as Channel;
     const message = context.getMessage() as Message;
     try {
-      await this.notificationService.create(type, event);
+      await handle();
       channel.ack(message);
     } catch (error) {
-      // Base indisponible : l'événement revient plus tard au lieu d'être perdu.
+      // Base ou service indisponible : l'événement revient plus tard au lieu
+      // d'être perdu.
       this.logger.error(
-        `${type} non enregistré, remis en file dans 5 s : ${String(error)}`,
+        `${label} non traité, remis en file dans 5 s : ${String(error)}`,
       );
       setTimeout(() => channel.nack(message, false, true), RETRY_DELAY_MS);
     }

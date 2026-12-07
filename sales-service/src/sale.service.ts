@@ -210,6 +210,14 @@ export class SaleService {
     query: SalesSummaryQueryDto,
   ): Promise<SalesSummaryDto> {
     await this.identity.getPermissions(userId, organizationId);
+    return this.totals(organizationId, query);
+  }
+
+  // Sans utilisateur ni permission : réservé aux autres services.
+  async totals(
+    organizationId: string,
+    query: SalesSummaryQueryDto,
+  ): Promise<SalesSummaryDto> {
     const where = {
       organizationId,
       soldAt: {

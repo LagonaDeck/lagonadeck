@@ -5,6 +5,7 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from './generated/prisma/client';
 import { InternalGuard } from './internal.guard';
 import { IdentityService } from './identity.service';
+import { InternalController } from './internal.controller';
 import { InventoryService } from './inventory.service';
 import { PurchaseController } from './purchase.controller';
 import { PurchaseService } from './purchase.service';
@@ -18,7 +19,7 @@ const prismaClient = (connectionString?: string) =>
   });
 
 @Module({
-  controllers: [PurchaseController],
+  controllers: [PurchaseController, InternalController],
   providers: [
     IdentityService,
     InventoryService,

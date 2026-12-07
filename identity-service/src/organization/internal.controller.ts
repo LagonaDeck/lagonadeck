@@ -10,9 +10,16 @@ import { OrganizationService } from './organization.service';
 export class InternalController {
   constructor(private readonly organizationService: OrganizationService) {}
 
+  @Get()
+  @ApiOperation({ summary: 'Ids de toutes les organisations.' })
+  @ApiResponse({ status: 200, type: [String] })
+  listIds(): Promise<string[]> {
+    return this.organizationService.listIds();
+  }
+
   @Get(':organizationId')
   @ApiOperation({
-    summary: "Nom et adresse des membres, pour les e-mails d'alerte.",
+    summary: 'Nom et adresse des membres, pour les e-mails des notifications.',
   })
   @ApiResponse({ status: 200, type: OrganizationMembersDto })
   @ApiResponse({ status: 404, description: 'Organisation introuvable.' })

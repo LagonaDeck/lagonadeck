@@ -27,6 +27,21 @@ export class IdentityService {
     return payload.map(({ id }) => id);
   }
 
+  async allOrganizationIds(): Promise<string[]> {
+    const response = await fetch(
+      `${process.env.IDENTITY_SERVICE_URL}/api/internal/organizations`,
+      {
+        headers: { 'x-internal-token': process.env.INTERNAL_TOKEN! },
+        signal: AbortSignal.timeout(5000),
+      },
+    );
+    const payload = (await response.json()) as string[];
+    if (!response.ok) {
+      throw new HttpException(payload, response.status);
+    }
+    return payload;
+  }
+
   // null pour une organisation supprimée depuis l'alerte.
   async organization(
     organizationId: string,

@@ -50,12 +50,14 @@ Docker Compose. mail-service : Python 3.14, FastAPI, uv, pytest, ruff.
 - `mail-service/` : Python + FastAPI, sans base ni route, consumer RabbitMQ
   (aio-pika) de la file `mail-service` : chaque événement `mail.send` envoie un
   template (`account-confirmation`, `workspace-invitation`, `stock-dormant`,
-  `price-rising`) par SMTP ; Mailpit
+  `price-rising`, `monthly-report`) par SMTP ; Mailpit
   en dev.
 - `scheduler/` : NestJS sans base ni API (`createApplicationContext`,
   `@nestjs/schedule`), une seule instance : publie les tâches planifiées dans
-  RabbitMQ (file `inventory-service`) : `catalog.sync` au démarrage puis
-  toutes les heures, `alerts.check` au démarrage puis chaque jour à 8 h (Paris).
+  RabbitMQ : `catalog.sync` au démarrage puis toutes les heures, `alerts.check`
+  au démarrage puis chaque jour à 8 h (Paris), dans la file `inventory-service` ;
+  `report.monthly` (le mois qui vient de finir) au démarrage puis le 1er à 8 h,
+  dans la file `notification-service`.
 - `autoscaler/` : script shell (image `docker:cli`) qui scale le stack Swarm de
   démo (`swarm.compose.yaml`). Stack, load balancing, replicas et autoscaling :
   `docs/deploiement-swarm.md`.
@@ -143,9 +145,9 @@ mail-service, ruff puis pytest via uv.
   - tout accès à une organisation passe par `OrganizationAccessService`
     (`getPermissions`, `requirePermission`) au début de la méthode de service :
     404 pour un non-membre, 403 sans la permission ; seule exception,
-    `/api/internal/organizations/:id` (nom et adresse des membres), sans
-    utilisateur, pour les autres services : la gateway ne relaie pas
-    `/api/internal` ;
+    `/api/internal/organizations` (ids de toutes les organisations, puis nom et
+    adresse des membres de l'une), sans utilisateur, pour les autres services :
+    la gateway ne relaie pas `/api/internal` ;
   - permissions = enum Prisma `Permission`, union des groupes du membre ; le
     groupe Owner les a toutes sans les stocker et n'est modifiable par aucune
     route (un seul propriétaire par organisation) ;
@@ -280,7 +282,13 @@ mail-service, ruff puis pytest via uv.
   - e-mail de chaque alerte à chaque membre de l'organisation (`MailService`,
     `mail.send` sans attendre), adresses lues par la route interne d'identity
     avant d'enregistrer la notification : identity injoignable, l'événement
-    revient avec ses e-mails ; un événement redonné n'envoie rien de plus.
+    revient avec ses e-mails ; un événement redonné n'envoie rien de plus ;
+  - résumé du mois (`report.monthly`, `ReportService`) : pour chaque
+    organisation, ventes et achats du mois et valeur du stock, lus par les
+    routes `/api/internal/organizations/:id/{sales,purchases,inventory}/summary`
+    (sans utilisateur, `totals` des services), puis notification et e-mail
+    comme une alerte ; rien sans achat, vente ni stock ; un `eventId` tiré de
+    l'organisation et du mois : un résumé redonné ou republié n'est pas renvoyé.
 - **mail** :
   - les liens des e-mails sont construits par mail-service à partir de
     `APP_URL`, jamais reçus de l'appelant ; les valeurs saisies par les
@@ -299,9 +307,10 @@ mail-service, ruff puis pytest via uv.
     un lien au plus par minute (429), et `pendingEmail` est oublié quand le
     lien expire.
 - **Communication inter-services** (inventory, purchase, sales et
-  notification → identity, purchase et sales → inventory, sales → purchase, en
-  synchrone ; identity et notification → mail-service, scheduler → inventory
-  et inventory → notification en asynchrone ; le reste est cible) :
+  notification → identity, purchase, sales et notification → inventory, sales
+  et notification → purchase, notification → sales, en synchrone ; identity et
+  notification → mail-service, scheduler → inventory et notification, inventory
+  → notification en asynchrone ; le reste est cible) :
   - synchrone : `fetch` avec `signal: AbortSignal.timeout(5000)` et une URL en
     variable d'env `SERVICE_X_URL` ;
   - asynchrone : RabbitMQ via `@nestjs/microservices`, une file durable par

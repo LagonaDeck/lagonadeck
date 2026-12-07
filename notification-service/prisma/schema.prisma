@@ -15,6 +15,7 @@ datasource db {
 enum NotificationType {
   STOCK_DORMANT
   PRICE_RISING
+  MONTHLY_REPORT
 }
 
 // Une notification par organisation, vue par chacun de ses membres.

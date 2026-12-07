@@ -214,6 +214,21 @@ describe('PurchaseService', () => {
         where: { purchase: where },
       });
     });
+
+    it("s'arrête au dernier jour demandé, inclus", async () => {
+      await service.summary(USER_ID, ORG, {
+        from: '2026-11-01',
+        to: '2026-11-30',
+      });
+
+      expect(prisma.purchase.aggregate.mock.calls[0][0].where).toEqual({
+        organizationId: ORG,
+        purchasedAt: {
+          gte: new Date('2026-11-01'),
+          lte: new Date('2026-11-30'),
+        },
+      });
+    });
   });
 
   describe('stockSummary', () => {

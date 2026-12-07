@@ -166,12 +166,26 @@ export class PurchaseService {
   async summary(
     userId: string,
     organizationId: string,
-    { from }: PurchasesSummaryQueryDto,
+    query: PurchasesSummaryQueryDto,
   ): Promise<PurchasesSummaryDto> {
     await this.identity.getPermissions(userId, organizationId);
+    return this.totals(organizationId, query);
+  }
+
+  // Sans utilisateur ni permission : réservé aux autres services.
+  async totals(
+    organizationId: string,
+    { from, to }: PurchasesSummaryQueryDto,
+  ): Promise<PurchasesSummaryDto> {
     const where = {
       organizationId,
-      purchasedAt: from ? { gte: new Date(from) } : undefined,
+      purchasedAt:
+        from || to
+          ? {
+              gte: from ? new Date(from) : undefined,
+              lte: to ? new Date(to) : undefined,
+            }
+          : undefined,
     };
     const [purchases, itemCount] = await Promise.all([
       this.prisma.purchase.aggregate({

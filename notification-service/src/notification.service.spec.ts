@@ -37,7 +37,11 @@ describe('NotificationService', () => {
       }),
     };
     mail = { send: jest.fn() };
-    service = new NotificationService(prisma as never, identity, mail as never);
+    service = new NotificationService(
+      prisma as never,
+      identity as never,
+      mail as never,
+    );
   });
 
   const createDormant = () =>

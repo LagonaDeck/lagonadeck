@@ -10,6 +10,7 @@ import { InternalGuard } from './internal.guard';
 import { MailService } from './mail.service';
 import { NotificationController } from './notification.controller';
 import { NotificationService } from './notification.service';
+import { ReportService } from './report.service';
 
 // Pas de replica : une notification tout juste lue ne doit pas réapparaître
 // non lue.
@@ -19,6 +20,7 @@ import { NotificationService } from './notification.service';
     IdentityService,
     MailService,
     NotificationService,
+    ReportService,
     {
       provide: PrismaClient,
       // Sans délai, une connexion ouverte pendant un redémarrage de la base
@@ -40,6 +42,15 @@ async function bootstrap() {
   if (!process.env.INTERNAL_TOKEN) throw new Error('INTERNAL_TOKEN is not set');
   if (!process.env.IDENTITY_SERVICE_URL) {
     throw new Error('IDENTITY_SERVICE_URL is not set');
+  }
+  if (!process.env.INVENTORY_SERVICE_URL) {
+    throw new Error('INVENTORY_SERVICE_URL is not set');
+  }
+  if (!process.env.PURCHASE_SERVICE_URL) {
+    throw new Error('PURCHASE_SERVICE_URL is not set');
+  }
+  if (!process.env.SALES_SERVICE_URL) {
+    throw new Error('SALES_SERVICE_URL is not set');
   }
   if (!process.env.RABBITMQ_URL) throw new Error('RABBITMQ_URL is not set');
 

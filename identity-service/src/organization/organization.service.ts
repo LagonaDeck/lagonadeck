@@ -163,6 +163,14 @@ export class OrganizationService {
   }
 
   // Sans utilisateur ni permission : réservé aux autres services.
+  async listIds(): Promise<string[]> {
+    const organizations = await this.prisma.organization.findMany({
+      select: { id: true },
+    });
+    return organizations.map(({ id }) => id);
+  }
+
+  // Sans utilisateur ni permission : réservé aux autres services.
   async getMemberAddresses(
     organizationId: string,
   ): Promise<OrganizationMembersDto> {

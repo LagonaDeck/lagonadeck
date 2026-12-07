@@ -26,7 +26,8 @@ Les données du marché peuvent être utilisées afin de comparer le coût d'acq
 - Tableau de bord personnalisable : valeur du stock, capital investi et
   immobilisé, bénéfice potentiel, stock dormant
 - Notifications dans l'application et par e-mail : stock inactif depuis plus
-  de 90 jours, produit en forte hausse par rapport à sa moyenne sur 30 jours
+  de 90 jours, produit en forte hausse par rapport à sa moyenne sur 30 jours,
+  résumé du mois (ventes, achats, valeur du stock)
 
 À venir : ROI et analyse des performances, photos des cartes.
 
@@ -60,7 +61,8 @@ Communication entre services :
   (file `mail-service`), le
   scheduler demande la synchro du catalogue et la recherche des alertes (stock
   inactif, hausse de prix) à inventory (file `inventory-service`), qui publie ses alertes à
-  notification-service (file `notification-service`).
+  notification-service (file `notification-service`), et le résumé du mois à
+  notification-service.
 
 ## Démarrage
 

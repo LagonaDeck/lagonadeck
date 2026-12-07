@@ -79,9 +79,9 @@ flowchart TB
   gGateway --> gNotification
 
   subgraph gRabbit["RabbitMQ"]
-    queueMail[["file mail-service"]]
-    queueInventory[["file inventory-service"]]
     queueNotification[["file notification-service"]]
+    queueInventory[["file inventory-service"]]
+    queueMail[["file mail-service"]]
   end
 
   subgraph gScheduler["scheduler"]
@@ -101,6 +101,7 @@ flowchart TB
 
   gIdentity -.->|"publie mail.send"| queueMail
   scheduler -.->|"publie catalog.sync, alerts.check"| queueInventory
+  scheduler -.->|"publie report.monthly"| queueNotification
   gInventory <-.-|"consomme"| queueInventory
   gInventory -.->|"publie stock.dormant, price.rising"| queueNotification
   gNotification <-.-|"consomme"| queueNotification
