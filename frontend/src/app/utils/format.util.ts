@@ -1,10 +1,10 @@
-const euros = new Intl.NumberFormat('fr-CH', {
+const francs = new Intl.NumberFormat('fr-CH', {
   style: 'currency',
-  currency: 'EUR',
+  currency: 'CHF',
 });
 
 export const formatPrice = (price: string | number | null): string =>
-  price === null ? '—' : euros.format(Number(price));
+  price === null ? '—' : francs.format(Number(price));
 
 // L'API renvoie une date sans heure : la lire en UTC garde le bon jour.
 export const formatDate = (date: string): string =>

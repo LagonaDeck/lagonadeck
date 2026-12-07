@@ -6,10 +6,10 @@ import { PrismaClient } from './generated/prisma/client';
 // Comme le widget « Stock dormant » du tableau de bord : plus de 90 jours
 // entiers au stock.
 const DORMANT_DAYS = 90;
-// Price Trend d'au moins 20 % et 2 € au-dessus de la moyenne Cardmarket sur
-// 30 jours : sans le minimum en euros, une carte à 50 centimes alerterait.
+// Price Trend d'au moins 20 % et 2 CHF au-dessus de la moyenne Cardmarket sur
+// 30 jours : sans le minimum en francs, une carte à 50 centimes alerterait.
 const RISE_RATIO = 1.2;
-const MIN_RISE_EUROS = 2;
+const MIN_RISE_CHF = 2;
 const PRICE_ALERT_DAYS = 7;
 const NAMED_PRODUCTS = 3;
 
@@ -67,7 +67,7 @@ export class AlertService {
         JOIN "CardmarketProduct" c ON c."id" = p."cardmarketId"
         WHERE c."avg30" > 0
           AND c."trend" >= c."avg30" * ${RISE_RATIO}::numeric
-          AND c."trend" - c."avg30" >= ${MIN_RISE_EUROS}::numeric
+          AND c."trend" - c."avg30" >= ${MIN_RISE_CHF}::numeric
       ), alerted AS (
         INSERT INTO "PriceAlert" ("organizationId", "productId", "alertedAt")
         SELECT "organizationId", "productId", now() FROM rising

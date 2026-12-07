@@ -130,6 +130,31 @@ describe('CatalogSyncService', () => {
     );
   });
 
+  it('enregistre les prix Cardmarket en CHF, au taux BCE du jour', async () => {
+    fetchMock.mockResolvedValue(
+      new Response(
+        "<Cube currency='USD' rate='1.0512'/><Cube currency='CHF' rate='0.9223'/>",
+      ),
+    );
+
+    await service.importPrices({
+      createdAt: '2026-12-07T02:00:00+01:00',
+      priceGuides: [{ idProduct: 1, trend: 12 }],
+    });
+
+    const values: unknown[] = prisma.$executeRaw.mock.calls[0].slice(1);
+    expect(values).toContain('0.9223');
+  });
+
+  it("n'écrit aucun prix sans le taux BCE du jour", async () => {
+    fetchMock.mockResolvedValue(new Response(null, { status: 503 }));
+
+    await expect(
+      service.importPrices({ createdAt: '2026-12-07', priceGuides: [] }),
+    ).rejects.toThrow();
+    expect(prisma.$executeRaw).not.toHaveBeenCalled();
+  });
+
   it('ne recalcule que les liens qui changent', async () => {
     prisma.product.findMany
       .mockResolvedValueOnce([

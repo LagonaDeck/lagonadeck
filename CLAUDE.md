@@ -175,7 +175,8 @@ mail-service, ruff puis pytest via uv.
     Cardmarket ; un utilisateur peut ajouter un produit absent (`MANUAL`) ;
   - `CardmarketProduct` copie les fichiers Cardmarket (`products_singles_6`,
     `products_nonsingles_6`, `price_guide_6`) : trend, low, moyennes 1/7/30
-    jours ; le prix d'un produit vient du produit Cardmarket auquel il est lié ;
+    jours, convertis d'euros en CHF au taux BCE du jour (sans taux, le price
+    guide est en échec) ; toute l'app est en CHF ; le prix d'un produit vient du produit Cardmarket auquel il est lié ;
     chaque import du price guide ajoute un relevé du jour (`PriceSnapshot`),
     servi par `GET /api/products/:id/price-history` (365 jours) ;
   - lien carte → Cardmarket (`cardmarketLinks`) : seulement s'il est sûr, à
@@ -276,7 +277,7 @@ mail-service, ruff puis pytest via uv.
     dormant », est marqué (`InventoryItem.dormantAlertedAt`) et signalé une
     seule fois, en une requête ; un `stock.dormant` par organisation ;
   - hausse de prix (même `alerts.check`) : un produit au stock dont le Price
-    Trend dépasse l'`avg30` Cardmarket d'au moins 20 % et 2 €, signalé une
+    Trend dépasse l'`avg30` Cardmarket d'au moins 20 % et 2 CHF, signalé une
     fois par semaine au plus à une organisation (`PriceAlert`, upsert en une
     requête) ; un `price.rising` par organisation, 3 produits nommés au plus ;
   - e-mail de chaque alerte à chaque membre de l'organisation (`MailService`,
