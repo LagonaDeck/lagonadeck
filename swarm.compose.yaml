@@ -1,0 +1,232 @@
+x-autoscaled: &autoscaled
+  replicas: 1
+  update_config: { order: start-first }
+  labels: { autoscale.max: '4' } # Nombre max d'instances
+
+x-postgres-master: &postgres-master
+  image: postgres:17-alpine
+  command: postgres -c hba_file=/etc/postgresql/pg_hba.conf -c wal_keep_size=256MB
+  configs: [{ source: postgres-hba, target: /etc/postgresql/pg_hba.conf }]
+  environment:
+    POSTGRES_USER: lagonadeck
+    POSTGRES_PASSWORD: lagonadeck
+    POSTGRES_DB: app
+
+x-postgres-replica: &postgres-replica
+  image: postgres:17-alpine
+  user: postgres
+  command:
+    - sh
+    - -c
+    - |
+      until rm -rf /tmp/pgdata && pg_basebackup -h "$$MASTER_HOST" -U lagonadeck -D /tmp/pgdata -R -X stream
+      do sleep 1; done
+      exec postgres -D /tmp/pgdata
+  healthcheck:
+    test: pg_isready -U lagonadeck -d app
+    interval: 2s
+    start_period: 60s
+
+services:
+  frontend:
+    image: lagonadeck/frontend:${TAG:-latest}
+    build: { context: frontend, target: prod }
+    labels: { com.docker.compose.project: lagonadeck-frontend }
+    ports: ['8000:80']
+
+  api-gateway:
+    image: lagonadeck/api-gateway:${TAG:-latest}
+    build: { context: api-gateway, target: prod }
+    labels: { com.docker.compose.project: lagonadeck-api-gateway }
+    hostname: 'api-gateway-{{.Task.Slot}}'
+    healthcheck: { test: nc -z localhost 3000, interval: 2s, start_period: 60s }
+    environment:
+      INTERNAL_TOKEN: lagonadeck-dev-internal-token
+      IDENTITY_SERVICE_URL: http://identity-service:3001
+      INVENTORY_SERVICE_URL: http://inventory-service:3002
+      PURCHASE_SERVICE_URL: http://purchase-service:3003
+      SALES_SERVICE_URL: http://sales-service:3004
+      NOTIFICATION_SERVICE_URL: http://notification-service:3005
+    deploy: *autoscaled # << Fait reférence ici
+
+  identity-service:
+    image: lagonadeck/identity-service:${TAG:-latest}
+    build: { context: identity-service, target: prod }
+    labels: { com.docker.compose.project: lagonadeck-identity }
+    hostname: 'identity-service-{{.Task.Slot}}'
+    healthcheck: { test: nc -z localhost 3001, interval: 2s, start_period: 60s }
+    command: &migrate-then-start sh -c 'until npx prisma migrate deploy; do sleep 2; done; exec node dist/main.js'
+    environment:
+      INTERNAL_TOKEN: lagonadeck-dev-internal-token
+      DATABASE_URL: postgresql://lagonadeck:lagonadeck@identity-db:5432/app
+      DATABASE_REPLICA_URL: postgresql://lagonadeck:lagonadeck@identity-db-replica:5432/app
+      RABBITMQ_URL: amqp://lagonadeck:lagonadeck@rabbitmq:5672
+    deploy: *autoscaled
+
+  identity-db:
+    <<: *postgres-master # << Fait appel à la config de master et replica
+    labels: { com.docker.compose.project: lagonadeck-identity }
+    volumes: ['identity-db:/var/lib/postgresql/data']
+
+  identity-db-replica:
+    <<: *postgres-replica
+    labels: { com.docker.compose.project: lagonadeck-identity }
+    environment: { MASTER_HOST: identity-db, PGPASSWORD: lagonadeck }
+    deploy:
+      labels: { autoscale.follow: identity-service }
+      update_config: { order: start-first }
+
+  inventory-service:
+    image: lagonadeck/inventory-service:${TAG:-latest}
+    build: { context: inventory-service, target: prod }
+    labels: { com.docker.compose.project: lagonadeck-inventory }
+    hostname: 'inventory-service-{{.Task.Slot}}'
+    healthcheck: { test: nc -z localhost 3002, interval: 2s, start_period: 60s }
+    command: *migrate-then-start
+    environment:
+      INTERNAL_TOKEN: lagonadeck-dev-internal-token
+      DATABASE_URL: postgresql://lagonadeck:lagonadeck@inventory-db:5432/app
+      DATABASE_REPLICA_URL: postgresql://lagonadeck:lagonadeck@inventory-db-replica:5432/app
+      IDENTITY_SERVICE_URL: http://identity-service:3001
+      RABBITMQ_URL: amqp://lagonadeck:lagonadeck@rabbitmq:5672
+    deploy: *autoscaled
+
+  inventory-db:
+    <<: *postgres-master
+    labels: { com.docker.compose.project: lagonadeck-inventory }
+    volumes: ['inventory-db:/var/lib/postgresql/data']
+
+  inventory-db-replica:
+    <<: *postgres-replica
+    labels: { com.docker.compose.project: lagonadeck-inventory }
+    environment: { MASTER_HOST: inventory-db, PGPASSWORD: lagonadeck }
+    deploy:
+      labels: { autoscale.follow: inventory-service }
+      update_config: { order: start-first }
+
+  purchase-service:
+    image: lagonadeck/purchase-service:${TAG:-latest}
+    build: { context: purchase-service, target: prod }
+    labels: { com.docker.compose.project: lagonadeck-purchase }
+    hostname: 'purchase-service-{{.Task.Slot}}'
+    healthcheck: { test: nc -z localhost 3003, interval: 2s, start_period: 60s }
+    command: *migrate-then-start
+    environment:
+      INTERNAL_TOKEN: lagonadeck-dev-internal-token
+      DATABASE_URL: postgresql://lagonadeck:lagonadeck@purchase-db:5432/app
+      DATABASE_REPLICA_URL: postgresql://lagonadeck:lagonadeck@purchase-db-replica:5432/app
+      IDENTITY_SERVICE_URL: http://identity-service:3001
+      INVENTORY_SERVICE_URL: http://inventory-service:3002
+    deploy: *autoscaled
+
+  purchase-db:
+    <<: *postgres-master
+    labels: { com.docker.compose.project: lagonadeck-purchase }
+    volumes: ['purchase-db:/var/lib/postgresql/data']
+
+  purchase-db-replica:
+    <<: *postgres-replica
+    labels: { com.docker.compose.project: lagonadeck-purchase }
+    environment: { MASTER_HOST: purchase-db, PGPASSWORD: lagonadeck }
+    deploy:
+      labels: { autoscale.follow: purchase-service }
+      update_config: { order: start-first }
+
+  sales-service:
+    image: lagonadeck/sales-service:${TAG:-latest}
+    build: { context: sales-service, target: prod }
+    labels: { com.docker.compose.project: lagonadeck-sales }
+    hostname: 'sales-service-{{.Task.Slot}}'
+    healthcheck: { test: nc -z localhost 3004, interval: 2s, start_period: 60s }
+    command: *migrate-then-start
+    environment:
+      INTERNAL_TOKEN: lagonadeck-dev-internal-token
+      DATABASE_URL: postgresql://lagonadeck:lagonadeck@sales-db:5432/app
+      DATABASE_REPLICA_URL: postgresql://lagonadeck:lagonadeck@sales-db-replica:5432/app
+      IDENTITY_SERVICE_URL: http://identity-service:3001
+      INVENTORY_SERVICE_URL: http://inventory-service:3002
+      PURCHASE_SERVICE_URL: http://purchase-service:3003
+    deploy: *autoscaled
+
+  sales-db:
+    <<: *postgres-master
+    labels: { com.docker.compose.project: lagonadeck-sales }
+    volumes: ['sales-db:/var/lib/postgresql/data']
+
+  sales-db-replica:
+    <<: *postgres-replica
+    labels: { com.docker.compose.project: lagonadeck-sales }
+    environment: { MASTER_HOST: sales-db, PGPASSWORD: lagonadeck }
+    deploy:
+      labels: { autoscale.follow: sales-service }
+      update_config: { order: start-first }
+
+  notification-service:
+    image: lagonadeck/notification-service:${TAG:-latest}
+    build: { context: notification-service, target: prod }
+    labels: { com.docker.compose.project: lagonadeck-notification }
+    hostname: 'notification-service-{{.Task.Slot}}'
+    healthcheck: { test: nc -z localhost 3005, interval: 2s, start_period: 60s }
+    command: *migrate-then-start
+    environment:
+      INTERNAL_TOKEN: lagonadeck-dev-internal-token
+      DATABASE_URL: postgresql://lagonadeck:lagonadeck@notification-db:5432/app
+      IDENTITY_SERVICE_URL: http://identity-service:3001
+      INVENTORY_SERVICE_URL: http://inventory-service:3002
+      PURCHASE_SERVICE_URL: http://purchase-service:3003
+      SALES_SERVICE_URL: http://sales-service:3004
+      RABBITMQ_URL: amqp://lagonadeck:lagonadeck@rabbitmq:5672
+    deploy: *autoscaled
+
+  notification-db:
+    <<: *postgres-master
+    labels: { com.docker.compose.project: lagonadeck-notification }
+    volumes: ['notification-db:/var/lib/postgresql/data']
+
+  mail-service:
+    image: lagonadeck/mail-service:${TAG:-latest}
+    build: { context: mail-service, target: prod }
+    labels: { com.docker.compose.project: lagonadeck-mail }
+    environment:
+      APP_URL: http://localhost:8000
+      MAIL_FROM: LagonaDeck <no-reply@lagonadeck.local>
+      RABBITMQ_URL: amqp://lagonadeck:lagonadeck@rabbitmq:5672
+      SMTP_HOST: mailpit
+      SMTP_PORT: '1025'
+
+  mailpit:
+    image: axllent/mailpit:v1.31.5
+    labels: { com.docker.compose.project: lagonadeck-mail }
+    ports: ['8026:8025']
+
+  rabbitmq:
+    image: rabbitmq:4-management-alpine
+    labels: { com.docker.compose.project: lagonadeck-mail }
+    environment:
+      RABBITMQ_DEFAULT_USER: lagonadeck
+      RABBITMQ_DEFAULT_PASS: lagonadeck
+    volumes: ['rabbitmq:/var/lib/rabbitmq']
+
+  scheduler:
+    image: lagonadeck/scheduler:${TAG:-latest}
+    build: { context: scheduler, target: prod }
+    labels: { com.docker.compose.project: lagonadeck-scheduler }
+    environment:
+      RABBITMQ_URL: amqp://lagonadeck:lagonadeck@rabbitmq:5672
+
+  autoscaler:
+    image: lagonadeck/autoscaler:${TAG:-latest}
+    build: { context: autoscaler }
+    labels: { com.docker.compose.project: lagonadeck-autoscaler }
+    volumes: ['/var/run/docker.sock:/var/run/docker.sock']
+
+configs:
+  postgres-hba: { file: ./swarm/pg_hba.conf }
+
+volumes:
+  identity-db:
+  inventory-db:
+  purchase-db:
+  sales-db:
+  notification-db:
+  rabbitmq:

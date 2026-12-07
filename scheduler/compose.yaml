@@ -1,0 +1,6 @@
+services:
+  scheduler:
+    build: { context: ., target: dev }
+    environment:
+      RABBITMQ_URL: amqp://lagonadeck:lagonadeck@rabbitmq:5672
+    volumes: ['.:/app', '/app/node_modules']

@@ -35,6 +35,39 @@ INVITATION = {
     "hasAccount": True,
 }
 
+DORMANT = {
+    "template": "stock-dormant",
+    "to": "jane@example.com",
+    "username": "JaneDoe",
+    "organizationName": "Boutique de Jane",
+    "count": 7,
+    "products": ["Lugia-ex", "Pingoléon FB", "Ronflex"],
+}
+
+RISING = {
+    "template": "price-rising",
+    "to": "jane@example.com",
+    "username": "JaneDoe",
+    "organizationName": "Boutique de Jane",
+    "count": 1,
+    "products": [{"name": "Lugia-ex", "trend": 9.82, "avg30": 6.55}],
+}
+
+REPORT = {
+    "template": "monthly-report",
+    "to": "jane@example.com",
+    "username": "JaneDoe",
+    "organizationName": "Boutique de Jane",
+    "month": "2026-11",
+    "saleCount": 3,
+    "revenue": "245.00",
+    "margin": "80.50",
+    "purchaseCount": 1,
+    "purchaseTotal": "300.00",
+    "stockCount": 45,
+    "stockValue": "1234.00",
+}
+
 
 def event(mail: dict, event_id: str | None = None) -> bytes:
     data = {"eventId": event_id or str(uuid4()), "mail": mail}
@@ -100,6 +133,48 @@ def test_user_input_cannot_inject_html(sent, deliver):
     assert "&lt;a href=&quot;https://evil.test&quot;&gt;" in html(message)
 
 
+def test_dormant_stock_alert_names_the_products_and_links_to_the_dashboard(
+    sent, deliver
+):
+    assert deliver(event(DORMANT)) is Outcome.ACK
+
+    [message] = sent
+    assert message["Subject"] == "Stock inactif sur Boutique de Jane"
+    summary = (
+        "7 produits en stock depuis plus de 90 jours : Lugia-ex, Pingoléon FB, Ronflex…"
+    )
+    assert summary in text(message)
+    assert summary in html(message)
+    assert 'href="https://lagonadeck.test/app"' in html(message)
+
+
+def test_price_alert_shows_the_rise_and_links_to_the_stock(sent, deliver):
+    assert deliver(event(RISING)) is Outcome.ACK
+
+    [message] = sent
+    assert message["Subject"] == "Hausse de prix sur Boutique de Jane"
+    summary = (
+        "1 produit au-dessus de leur moyenne sur 30 jours : "
+        "Lugia-ex 9.82\u00a0€ (+50 %)"
+    )
+    assert summary in text(message)
+    assert 'href="https://lagonadeck.test/app/inventory"' in html(message)
+
+
+def test_monthly_report_sums_up_sales_purchases_and_stock(sent, deliver):
+    assert deliver(event(REPORT)) is Outcome.ACK
+
+    [message] = sent
+    assert message["Subject"] == "Résumé du mois sur Boutique de Jane"
+    summary = (
+        "En novembre 2026 : 3 ventes, 245.00\u00a0€ de chiffre d'affaires et "
+        "80.50\u00a0€ de marge ; 1 achat pour 300.00\u00a0€. "
+        "Valeur du stock : 1\u202f234.00\u00a0€ pour 45 produits."
+    )
+    assert summary in text(message)
+    assert 'href="https://lagonadeck.test/app"' in html(message)
+
+
 def test_a_message_delivered_twice_is_sent_once(sent, deliver):
     body = event(CONFIRMATION)
 
@@ -120,6 +195,11 @@ def test_a_message_delivered_twice_is_sent_once(sent, deliver):
         event({**CONFIRMATION, "link": "https://evil.test"}),
         event({**INVITATION, "organizationName": "Boutique\nBcc: victim@example.com"}),
         event({**INVITATION, "organizationName": ""}),
+        event({**DORMANT, "products": []}),
+        event({**DORMANT, "count": 0}),
+        event({**RISING, "products": [{"name": "Lugia-ex", "trend": 9.82}]}),
+        event({**REPORT, "month": "2026-13"}),
+        event({**REPORT, "revenue": "beaucoup"}),
     ],
 )
 def test_invalid_message_is_rejected_without_sending(sent, deliver, body):

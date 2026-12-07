@@ -1,6 +1,7 @@
 import { Test } from '@nestjs/testing';
 import { ForbiddenException, UnauthorizedException } from '@nestjs/common';
 import { Prisma, PrismaClient } from '../generated/prisma/client';
+import { READ_REPLICA } from '../read-replica';
 import { hashPassword } from '../user/utils/password.util';
 import { LoginThrottleService } from './login-throttle.service';
 import { SessionService } from './session.service';
@@ -23,8 +24,10 @@ describe('SessionService', () => {
       findUnique: jest.Mock;
     };
   };
+  let replica: { session: { findUnique: jest.Mock } };
 
   beforeEach(async () => {
+    replica = { session: { findUnique: jest.fn() } };
     prisma = {
       user: { findUnique: jest.fn() },
       session: {
@@ -39,6 +42,7 @@ describe('SessionService', () => {
         SessionService,
         LoginThrottleService,
         { provide: PrismaClient, useValue: prisma },
+        { provide: READ_REPLICA, useValue: replica },
       ],
     }).compile();
     service = module.get(SessionService);
@@ -147,24 +151,34 @@ describe('SessionService', () => {
   });
 
   describe('findSession', () => {
-    it('renvoie une session valide avec son utilisateur', async () => {
-      const session = {
-        expiresAt: new Date(Date.now() + 60_000),
-        user: { id: 'user-1', username: 'JaneDoe' },
-      };
-      prisma.session.findUnique.mockResolvedValue(session);
+    const session = {
+      expiresAt: new Date(Date.now() + 60_000),
+      user: { id: 'user-1', username: 'JaneDoe' },
+    };
+
+    it('lit la session et son utilisateur sur la replica', async () => {
+      replica.session.findUnique.mockResolvedValue(session);
 
       await expect(service.findSession('token')).resolves.toBe(session);
-      expect(prisma.session.findUnique).toHaveBeenCalledWith({
+      expect(replica.session.findUnique).toHaveBeenCalledWith({
         where: { id: hashToken('token') },
         include: { user: true },
       });
+      expect(prisma.session.findUnique).not.toHaveBeenCalled();
+    });
+
+    it("cherche sur le master une session que la replica n'a pas encore", async () => {
+      replica.session.findUnique.mockResolvedValue(null);
+      prisma.session.findUnique.mockResolvedValue(session);
+
+      await expect(service.findSession('token')).resolves.toBe(session);
     });
 
     it.each([
       ['inconnue', null],
       ['expirée', { expiresAt: new Date(Date.now() - 1), user: {} }],
     ])('refuse une session %s', async (_, session) => {
+      replica.session.findUnique.mockResolvedValue(null);
       prisma.session.findUnique.mockResolvedValue(session);
 
       await expect(service.findSession('token')).rejects.toThrow(

@@ -85,9 +85,21 @@ describe('ProductService', () => {
     $queryRaw: jest.Mock;
     $transaction: jest.Mock;
   };
+  let replica: {
+    product: { findMany: jest.Mock };
+    $executeRaw: jest.Mock;
+    $queryRaw: jest.Mock;
+    $transaction: jest.Mock;
+  };
   let service: ProductService;
 
   beforeEach(() => {
+    replica = {
+      product: { findMany: jest.fn() },
+      $executeRaw: jest.fn(),
+      $queryRaw: jest.fn(),
+      $transaction: jest.fn(),
+    };
     prisma = {
       product: {
         findMany: jest.fn().mockResolvedValue([]),
@@ -103,12 +115,12 @@ describe('ProductService', () => {
       $queryRaw: jest.fn(),
       $transaction: jest.fn(),
     };
-    service = new ProductService(prisma as never);
+    service = new ProductService(prisma as never, replica as never);
   });
 
-  it('renvoie les résultats de la recherche dans leur ordre de pertinence', async () => {
-    prisma.$transaction.mockResolvedValue([1, [{ id: 'b' }, { id: 'a' }]]);
-    prisma.product.findMany.mockResolvedValue([
+  it('cherche dans le catalogue sur la replica, par ordre de pertinence', async () => {
+    replica.$transaction.mockResolvedValue([1, [{ id: 'b' }, { id: 'a' }]]);
+    replica.product.findMany.mockResolvedValue([
       product({ id: 'a', name: 'Mewtwo' }),
       product({ id: 'b', name: 'Mewtwo EX' }),
     ]);
@@ -120,6 +132,7 @@ describe('ProductService', () => {
     });
 
     expect(results.map(({ name }) => name)).toEqual(['Mewtwo EX', 'Mewtwo']);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
   it('donne le prix et les moyennes du produit Cardmarket lié', async () => {

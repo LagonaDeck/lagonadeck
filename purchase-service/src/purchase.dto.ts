@@ -287,6 +287,18 @@ export class PurchasesSummaryQueryDto {
   })
   @IsISO8601({ strict: true })
   from?: string;
+
+  @ApiPropertyOptional({
+    format: 'date',
+    example: '2026-10-31',
+    description: "Ne compte que les achats jusqu'à cette date incluse.",
+  })
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, {
+    message: 'to doit être au format AAAA-MM-JJ',
+  })
+  @IsISO8601({ strict: true })
+  to?: string;
 }
 
 export class StockSummaryDto {

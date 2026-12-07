@@ -5,13 +5,22 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from './generated/prisma/client';
 import { InternalGuard } from './internal.guard';
 import { IdentityService } from './identity.service';
+import { InternalController } from './internal.controller';
 import { InventoryService } from './inventory.service';
 import { PurchaseService } from './purchase.service';
+import { READ_REPLICA } from './read-replica';
 import { SaleController } from './sale.controller';
 import { SaleService } from './sale.service';
 
+// Sans délai, une connexion ouverte pendant un redémarrage de la base attend
+// environ 2 minutes que le noyau abandonne.
+const prismaClient = (connectionString?: string) =>
+  new PrismaClient({
+    adapter: new PrismaPg({ connectionString, connectionTimeoutMillis: 5000 }),
+  });
+
 @Module({
-  controllers: [SaleController],
+  controllers: [SaleController, InternalController],
   providers: [
     IdentityService,
     InventoryService,
@@ -19,12 +28,14 @@ import { SaleService } from './sale.service';
     SaleService,
     {
       provide: PrismaClient,
+      useFactory: () => prismaClient(process.env.DATABASE_URL),
+    },
+    {
+      provide: READ_REPLICA,
       useFactory: () =>
-        new PrismaClient({
-          adapter: new PrismaPg({
-            connectionString: process.env.DATABASE_URL,
-          }),
-        }),
+        prismaClient(
+          process.env.DATABASE_REPLICA_URL ?? process.env.DATABASE_URL,
+        ),
     },
   ],
 })

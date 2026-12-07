@@ -94,6 +94,11 @@ describe('PurchaseService', () => {
       findFirst: jest.Mock;
     };
   };
+  // Vide par défaut : les lectures retombent sur le master.
+  let replica: {
+    purchase: { findFirst: jest.Mock };
+    purchaseLine: { findFirst: jest.Mock };
+  };
   let identity: { getPermissions: jest.Mock; requirePermission: jest.Mock };
   let inventory: {
     addItems: jest.Mock;
@@ -136,6 +141,10 @@ describe('PurchaseService', () => {
         findFirst: jest.fn(),
       },
     };
+    replica = {
+      purchase: { findFirst: jest.fn().mockResolvedValue(null) },
+      purchaseLine: { findFirst: jest.fn().mockResolvedValue(null) },
+    };
     identity = { getPermissions: jest.fn(), requirePermission: jest.fn() };
     inventory = {
       addItems: jest.fn(),
@@ -145,6 +154,7 @@ describe('PurchaseService', () => {
     };
     service = new PurchaseService(
       prisma as never,
+      replica as never,
       identity,
       inventory as never,
     );
@@ -202,6 +212,21 @@ describe('PurchaseService', () => {
       expect(prisma.purchase.aggregate.mock.calls[0][0].where).toEqual(where);
       expect(prisma.purchaseLine.count).toHaveBeenCalledWith({
         where: { purchase: where },
+      });
+    });
+
+    it("s'arrête au dernier jour demandé, inclus", async () => {
+      await service.summary(USER_ID, ORG, {
+        from: '2026-11-01',
+        to: '2026-11-30',
+      });
+
+      expect(prisma.purchase.aggregate.mock.calls[0][0].where).toEqual({
+        organizationId: ORG,
+        purchasedAt: {
+          gte: new Date('2026-11-01'),
+          lte: new Date('2026-11-30'),
+        },
       });
     });
   });
@@ -460,6 +485,28 @@ describe('PurchaseService', () => {
       'item-2',
     ]);
     expect(purchase.lines.map(({ inStock }) => inStock)).toEqual([false, true]);
+  });
+
+  it('lit un achat sur la replica : il ne change plus après sa création', async () => {
+    replica.purchase.findFirst.mockResolvedValue(
+      savedPurchase([savedLine('line-1', 'item-1')]),
+    );
+    inventory.findItems.mockResolvedValue([]);
+
+    const purchase = await service.get(USER_ID, ORG, 'purchase-1');
+
+    expect(purchase.lines).toHaveLength(1);
+    expect(prisma.purchase.findFirst).not.toHaveBeenCalled();
+  });
+
+  it("cherche sur le master un achat que la replica n'a pas encore", async () => {
+    prisma.purchase.findFirst.mockResolvedValue(savedPurchase());
+    inventory.findItems.mockResolvedValue([]);
+
+    const purchase = await service.get(USER_ID, ORG, 'purchase-1');
+
+    expect(purchase.id).toBe('purchase-1');
+    expect(replica.purchase.findFirst).toHaveBeenCalled();
   });
 
   it('supprime un achat en retirant ses exemplaires du stock en une requête', async () => {

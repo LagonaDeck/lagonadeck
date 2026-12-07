@@ -7,10 +7,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 LagonaDeck : ERP de flipping de cartes TCG. Pas de monorepo : chaque dossier
 racine est un projet indépendant, avec son `package.json` (`pyproject.toml`
 pour mail-service), son lockfile, son `Dockerfile` et son `compose.yaml`, sans
-code partagé.
+code partagé. Schémas, rôles des services, flux et limites :
+`docs/architecture.md`.
 
 **Stack** : TypeScript 6, Node 26, NestJS 11, Prisma 7 (PostgreSQL 17, driver
-adapter `@prisma/adapter-pg`), Angular 22, S3/MinIO, jest + ts-jest, Prettier,
+adapter `@prisma/adapter-pg`), Angular 22, jest + ts-jest, Prettier,
 Docker Compose. mail-service : Python 3.14, FastAPI, uv, pytest, ruff.
 
 **Structure** :
@@ -27,7 +28,8 @@ Docker Compose. mail-service : Python 3.14, FastAPI, uv, pytest, ruff.
   est relayé tel quel à identity, sauf `/api/organizations/:id/inventory/**`
   et `/api/products/**` relayés à inventory, et
   `/api/organizations/:id/purchases/**` relayé à purchase et
-  `/api/organizations/:id/sales/**` à sales (`relay.ts`). La
+  `/api/organizations/:id/sales/**` à sales, et `/api/notifications/**` à
+  notification (`relay.ts`). La
   gateway est le seul endroit qui vérifie le cookie `session` (`authenticate`,
   via `/api/sessions/current`) : les services reçoivent l'utilisateur en
   en-têtes (`x-user-id`, `x-session-id`, `x-staff-permissions`), jamais le
@@ -35,8 +37,6 @@ Docker Compose. mail-service : Python 3.14, FastAPI, uv, pytest, ruff.
 - `identity-service/` : NestJS + Prisma, utilisateurs (`/api/users`), sessions
   (`/api/sessions`), organisations, groupes et invitations
   (`/api/organizations`).
-- `media-service/` : NestJS + Prisma + S3, upload par POST pré-signé
-  (`/api/media`).
 - `inventory-service/` : NestJS + Prisma, catalogue Pokémon global
   (`/api/products`, TCGdex et Cardmarket) et stock de chaque organisation
   (`/api/organizations/:organizationId/inventory`).
@@ -44,23 +44,38 @@ Docker Compose. mail-service : Python 3.14, FastAPI, uv, pytest, ruff.
   (`/api/organizations/:organizationId/purchases`).
 - `sales-service/` : NestJS + Prisma, ventes de chaque organisation
   (`/api/organizations/:organizationId/sales`).
+- `notification-service/` : NestJS + Prisma, notifications de l'app
+  (`/api/notifications`), créées par les événements RabbitMQ de la file
+  `notification-service`.
 - `mail-service/` : Python + FastAPI, sans base ni route, consumer RabbitMQ
   (aio-pika) de la file `mail-service` : chaque événement `mail.send` envoie un
-  template (`account-confirmation`, `workspace-invitation`) par SMTP ; Mailpit
+  template (`account-confirmation`, `workspace-invitation`, `stock-dormant`,
+  `price-rising`, `monthly-report`) par SMTP ; Mailpit
   en dev.
+- `scheduler/` : NestJS sans base ni API (`createApplicationContext`,
+  `@nestjs/schedule`), une seule instance : publie les tâches planifiées dans
+  RabbitMQ : `catalog.sync` au démarrage puis toutes les heures, `alerts.check`
+  au démarrage puis chaque jour à 8 h (Paris), dans la file `inventory-service` ;
+  `report.monthly` (le mois qui vient de finir) au démarrage puis le 1er à 8 h,
+  dans la file `notification-service`.
+- `autoscaler/` : script shell (image `docker:cli`) qui scale le stack Swarm de
+  démo (`swarm.compose.yaml`). Stack, load balancing, replicas et autoscaling :
+  `docs/deploiement-swarm.md`.
 
 **Commandes** :
 
 ```bash
 make                                 # = make help : tableaux des commandes par catégorie
 make install                         # npm install dans chaque projet + hooks lefthook
-make build                           # build des 7 projets
-make test                            # tests du frontend, d'identity-service, media-service, inventory-service, purchase-service, sales-service et mail-service
+make build                           # build des 8 projets
+make test                            # tests du frontend, d'identity-service, inventory-service, purchase-service, sales-service, notification-service et mail-service
 make format                          # Prettier sur tout le dépôt, ruff format pour mail-service
-make lint                            # ESLint dans les 7 projets, ruff pour mail-service
+make lint                            # ESLint dans les 8 projets, ruff pour mail-service
 make quality                         # make format puis make lint
 make docker-dev-up-rebuild           # tout le système en arrière-plan (dev.compose.yaml fait un include: des composes des projets)
 make docker-dev-down                 # arrête la stack
+make docker-swarm-deploy             # stack Swarm de démo (images prod) : localhost:8000, Mailpit :8026
+make docker-swarm-lb                 # charge l'API : load balancing et autoscaling visibles
 ```
 
 Dans le dossier d'un projet :
@@ -68,7 +83,7 @@ Dans le dossier d'un projet :
 ```bash
 npm run start:dev                    # frontend : npm start
 npm run build                        # services : prisma generate && nest build → dist/main.js
-npm test                             # frontend (Vitest), identity-service, media-service, inventory-service, purchase-service, sales-service
+npm test                             # frontend (Vitest), identity-service, inventory-service, purchase-service, sales-service, notification-service
 npm run lint                         # ESLint (services Prisma : prisma generate d'abord)
 npx jest src/user.service.spec.ts    # un fichier de test (après un premier npx prisma generate)
 npx jest -t "nom du test"            # un test par nom
@@ -99,7 +114,7 @@ mail-service, ruff puis pytest via uv.
   (prefix `api`, `ValidationPipe` en whitelist + forbidNonWhitelisted, Swagger
   sur `/api/docs`). Un fichier par rôle : `*.controller.ts`, `*.service.ts`,
   et tous les DTO dans `*.dto.ts`. Pas de modules Nest intermédiaires.
-  media-service, inventory-service, purchase-service et sales-service sont à plat ; identity-service range chaque domaine dans un
+  inventory-service, purchase-service et sales-service sont à plat ; identity-service range chaque domaine dans un
   dossier (`user/`, `session/`, `organization/`), avec `models/dtos/` et
   `utils/`.
 - **tsconfig des services Prisma** : `tsconfig.json` inclut les specs (pour
@@ -108,7 +123,9 @@ mail-service, ruff puis pytest via uv.
   - le client est généré dans `src/generated/prisma` (gitignoré) ;
   - il est fourni par une factory `{ provide: PrismaClient }` dans `main.ts`
     et injecté avec `@Inject(PrismaClient)` ;
-  - dans les specs, on le mocke avec `useValue`.
+  - dans les specs, on le mocke avec `useValue` ;
+  - `READ_REPLICA` : client des lectures qui tolèrent un léger retard, sur
+    `DATABASE_REPLICA_URL` ; sans elle (dev, tests), c'est le master.
 - **Erreurs Prisma** : elles sont traduites en HTTP sans pré-contrôle
   (`P2002` → 409, `P2025` → 404).
 - **Jest et `module: nodenext`** : le `moduleNameMapper` jest gère les imports
@@ -123,9 +140,14 @@ mail-service, ruff puis pytest via uv.
   - routes authentifiées par `SessionGuard` (`x-user-id` transmis par la
     gateway) et `@CurrentUserId()` ; seule `/api/sessions/current` lit le token
     en `Bearer` ;
+  - `findSession` lit la replica (`READ_REPLICA`), puis le master si la session
+    n'y est pas encore ; les autres lectures restent sur le master ;
   - tout accès à une organisation passe par `OrganizationAccessService`
     (`getPermissions`, `requirePermission`) au début de la méthode de service :
-    404 pour un non-membre, 403 sans la permission ;
+    404 pour un non-membre, 403 sans la permission ; seule exception,
+    `/api/internal/organizations` (ids de toutes les organisations, puis nom et
+    adresse des membres de l'une), sans utilisateur, pour les autres services :
+    la gateway ne relaie pas `/api/internal` ;
   - permissions = enum Prisma `Permission`, union des groupes du membre ; le
     groupe Owner les a toutes sans les stocker et n'est modifiable par aucune
     route (un seul propriétaire par organisation) ;
@@ -145,13 +167,7 @@ mail-service, ruff puis pytest via uv.
   - login bloqué 15 min après 5 échecs pour un même email
     (`LoginThrottleService`, en mémoire) ; sessions expirées et comptes jamais
     confirmés dont le lien a expiré (sauf s'ils sont membres d'une
-    organisation) purgés toutes les heures par un `setInterval`, comme les
-    médias PENDING.
-- **media** :
-  - le client S3 vit dans `MediaService` ;
-  - type et taille sont figés dans la policy du POST pré-signé, puis
-    revérifiés par `HeadObject` à `confirm` ;
-  - un `setInterval` purge les médias `PENDING` expirés.
+    organisation) purgés toutes les heures par un `setInterval`.
 - **inventory** (Pokémon uniquement) :
   - catalogue `Product` : une carte est identifiée par son set et son numéro,
     depuis TCGdex (archive `cards-database`, `tcgdexId` = `<langue>/<set>-<numéro>`,
@@ -172,13 +188,14 @@ mail-service, ruff puis pytest via uv.
     utilisateur le signale (`CatalogReport`, `POST /api/products/reports`, avec
     ou sans produit) et l'équipe traite les signalements dans la section
     « Gestion LagonaDeck » du frontend ;
-  - `CatalogSyncService` : vérification toutes les heures, un fichier n'est
+  - `CatalogSyncService` : lancé par `catalog.sync` (`CatalogSyncController`,
+    ack après la synchro, une seule instance le reçoit), un fichier n'est
     retéléchargé qu'après 24 h et s'il a changé (ETag) ; un fichier en échec
     n'écrit rien, les produits gardent leurs dernières données ;
   - recherche (`searchCondition`) : chaque mot commence un mot du nom (français
     ou anglais), du set ou du numéro (`searchText` normalisé, index trigram) ;
     dès 4 lettres, tolérance aux fautes (`pg_trgm`, seuil 0,45) ; classement par
-    distance d'édition (`fuzzystrmatch`) ;
+    distance d'édition (`fuzzystrmatch`) ; elle lit la replica (`READ_REPLICA`) ;
   - l'accès passe par identity (`IdentityService`, avec `x-user-id`) :
     lecture pour un membre, écriture avec `INVENTORY_MANAGE` ;
   - le stock est fait d'exemplaires uniques, sans quantité : chaque ajout crée
@@ -214,12 +231,15 @@ mail-service, ruff puis pytest via uv.
   - la fiche d'un exemplaire affiche son coût d'achat
     (`GET purchases/items/:inventoryItemId`, 404 hors achat) ; sales lit
     celui de plusieurs exemplaires (`GET purchases/items?ids=`) ;
+  - un achat ne change plus après sa création : son détail et le coût d'un
+    exemplaire sont lus sur la replica, puis sur le master s'ils n'y sont pas
+    encore ;
   - capital immobilisé et bénéfice potentiel (`GET purchases/stock-summary`)
     croisent les coûts avec les prix de tout le stock (`GET inventory/prices`).
 - **tableau de bord** (`overview/` du frontend) : widgets à afficher ou
   déplacer, choix gardés sur le compte pour suivre l'utilisateur d'un appareil
   à l'autre (`User.dashboardWidgets`, `me/dashboard-widgets`) ; la période
-  filtre le capital investi (date d'achat) et les cartes acquises (date
+  filtre le capital investi (date d'achat) et les produits acquis (date
   d'entrée au stock) ; les indicateurs de ventes s'ajouteront avec le service
   de ventes.
 - **sales** :
@@ -239,12 +259,42 @@ mail-service, ruff puis pytest via uv.
     loggés ;
   - supprimer une vente remet ses exemplaires au stock avec leurs ids
     (correction de saisie ou retour), sauf ceux qui y sont déjà et ceux dont
-    l'achat a été supprimé depuis la vente.
+    l'achat a été supprimé depuis la vente ;
+  - une vente ne change plus après sa création : son détail est lu sur la
+    replica, puis sur le master s'il n'y est pas encore.
+- **notification** :
+  - une notification appartient à une organisation (`Notification`) : chaque
+    membre la voit, un membre retiré ne la voit plus (ses organisations sont
+    demandées à identity à chaque lecture) ;
+  - `eventId` unique : un événement redonné par RabbitMQ ne crée pas de
+    doublon ; une écriture en échec remet l'événement en file après 5 s ;
+  - ouvrir la cloche du frontend marque tout comme lu (`ReadCursor.readUntil`,
+    un par utilisateur) ; pas de replica, une notification lue ne doit pas
+    réapparaître non lue ;
+  - stock inactif (`alerts.check`, `AlertService` d'inventory) : un exemplaire
+    au stock depuis plus de 90 jours entiers, comme le widget « Stock
+    dormant », est marqué (`InventoryItem.dormantAlertedAt`) et signalé une
+    seule fois, en une requête ; un `stock.dormant` par organisation ;
+  - hausse de prix (même `alerts.check`) : un produit au stock dont le Price
+    Trend dépasse l'`avg30` Cardmarket d'au moins 20 % et 2 €, signalé une
+    fois par semaine au plus à une organisation (`PriceAlert`, upsert en une
+    requête) ; un `price.rising` par organisation, 3 produits nommés au plus ;
+  - e-mail de chaque alerte à chaque membre de l'organisation (`MailService`,
+    `mail.send` sans attendre), adresses lues par la route interne d'identity
+    avant d'enregistrer la notification : identity injoignable, l'événement
+    revient avec ses e-mails ; un événement redonné n'envoie rien de plus ;
+  - résumé du mois (`report.monthly`, `ReportService`) : pour chaque
+    organisation, ventes et achats du mois et valeur du stock, lus par les
+    routes `/api/internal/organizations/:id/{sales,purchases,inventory}/summary`
+    (sans utilisateur, `totals` des services), puis notification et e-mail
+    comme une alerte ; rien sans achat, vente ni stock ; un `eventId` tiré de
+    l'organisation et du mois : un résumé redonné ou republié n'est pas renvoyé.
 - **mail** :
   - les liens des e-mails sont construits par mail-service à partir de
     `APP_URL`, jamais reçus de l'appelant ; les valeurs saisies par les
     utilisateurs sont échappées dans le HTML ;
-  - identity publie `{ eventId, mail }` sans attendre (`MailService`, `ClientRMQ`) :
+  - identity et notification publient `{ eventId, mail }` sans attendre
+    (`MailService`, `ClientRMQ`) :
     un échec est journalisé et n'annule pas l'action ;
   - mail-service traite un message à la fois et l'ack après l'envoi ; un message
     invalide, impossible à construire ou refusé par le SMTP (5xx) est rejeté,
@@ -256,9 +306,11 @@ mail-service, ruff puis pytest via uv.
     remplace `email` qu'à la confirmation : l'ancienne reste celle du compte ;
     un lien au plus par minute (429), et `pendingEmail` est oublié quand le
     lien expire.
-- **Communication inter-services** (inventory, purchase et sales → identity,
-  purchase et sales → inventory, sales → purchase, en synchrone ; identity → mail-service en asynchrone ;
-  le reste est cible) :
+- **Communication inter-services** (inventory, purchase, sales et
+  notification → identity, purchase, sales et notification → inventory, sales
+  et notification → purchase, notification → sales, en synchrone ; identity et
+  notification → mail-service, scheduler → inventory et notification, inventory
+  → notification en asynchrone ; le reste est cible) :
   - synchrone : `fetch` avec `signal: AbortSignal.timeout(5000)` et une URL en
     variable d'env `SERVICE_X_URL` ;
   - asynchrone : RabbitMQ via `@nestjs/microservices`, une file durable par
@@ -266,15 +318,17 @@ mail-service, ruff puis pytest via uv.
     ignorer les doublons ;
   - tout appel entre la gateway et les services porte `x-internal-token`
     (`INTERNAL_TOKEN`) : `InternalGuard`, global dans identity, inventory,
-    purchase et sales, refuse les autres, sans quoi n'importe qui pourrait envoyer un
+    purchase, sales et notification, refuse les autres, sans quoi n'importe qui pourrait envoyer un
     `x-user-id` ;
   - pas de lib partagée en dessous de 3 services qui partagent le même contrat.
 - **Docker** :
   - deux stages : `dev` (`npm ci`, build, `start:dev`) et `prod`
-    (`npm ci --omit=dev` et `dist`) ; le frontend est servi par nginx en prod ;
+    (`npm ci --omit=dev`, `dist`, et `prisma/` pour `prisma migrate deploy` au
+    démarrage, d'où `prisma` en `dependencies`) ; le frontend est servi par
+    nginx en prod ;
     mail-service : `uv sync --locked` puis uvicorn (`--reload` en dev) ;
-  - chaque compose de service déclare son propre Postgres (et MinIO pour
-    media, Mailpit et RabbitMQ pour mail-service).
+  - chaque compose de service déclare son propre Postgres (et Mailpit et
+    RabbitMQ pour mail-service).
 - **npm 11** : `allowScripts` n'autorise que `prisma` et `@prisma/engines`.
 
 ## Commentaires et lisibilité

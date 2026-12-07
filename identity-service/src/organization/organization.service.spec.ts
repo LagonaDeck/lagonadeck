@@ -5,7 +5,12 @@ import { OrganizationService } from './organization.service';
 describe('OrganizationService', () => {
   let prisma: {
     $transaction: jest.Mock;
-    organization: { findMany: jest.Mock; update: jest.Mock; delete: jest.Mock };
+    organization: {
+      findMany: jest.Mock;
+      findUnique: jest.Mock;
+      update: jest.Mock;
+      delete: jest.Mock;
+    };
     organizationMember: { findUnique: jest.Mock; delete: jest.Mock };
   };
   let access: {
@@ -26,6 +31,7 @@ describe('OrganizationService', () => {
       $transaction: jest.fn((write: (tx: unknown) => unknown) => write(tx)),
       organization: {
         findMany: jest.fn(),
+        findUnique: jest.fn(),
         update: jest.fn(),
         delete: jest.fn(),
       },
@@ -127,6 +133,34 @@ describe('OrganizationService', () => {
       'ORGANIZATION_MANAGE',
     );
     expect(prisma.organization.update).not.toHaveBeenCalled();
+  });
+
+  describe('getMemberAddresses', () => {
+    it("donne le nom de l'organisation et l'adresse de chaque membre", async () => {
+      prisma.organization.findUnique.mockResolvedValue({
+        name: 'Boutique de Jane',
+        members: [
+          { user: { username: 'Jane', email: 'jane@example.com' } },
+          { user: { username: 'John', email: 'john@example.com' } },
+        ],
+      });
+
+      await expect(service.getMemberAddresses('org-1')).resolves.toEqual({
+        name: 'Boutique de Jane',
+        members: [
+          { username: 'Jane', email: 'jane@example.com' },
+          { username: 'John', email: 'john@example.com' },
+        ],
+      });
+    });
+
+    it('lève une 404 pour une organisation supprimée', async () => {
+      prisma.organization.findUnique.mockResolvedValue(null);
+
+      await expect(service.getMemberAddresses('org-1')).rejects.toThrow(
+        NotFoundException,
+      );
+    });
   });
 
   describe('removeMember', () => {

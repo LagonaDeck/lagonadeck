@@ -91,6 +91,7 @@ describe('SaleService', () => {
     removeItems: jest.Mock;
     findItems: jest.Mock;
   };
+  let replica: { sale: { findFirst: jest.Mock } };
   let purchase: { findItems: jest.Mock };
   let service: SaleService;
 
@@ -134,9 +135,11 @@ describe('SaleService', () => {
       removeItems: jest.fn(),
       findItems: jest.fn(),
     };
+    replica = { sale: { findFirst: jest.fn().mockResolvedValue(null) } };
     purchase = { findItems: jest.fn().mockResolvedValue([]) };
     service = new SaleService(
       prisma as never,
+      replica as never,
       identity,
       inventory as never,
       purchase,
@@ -453,6 +456,26 @@ describe('SaleService', () => {
       margin: '24.00',
       uncostedItemCount: 1,
     });
+  });
+
+  it('lit une vente sur la replica : elle ne change plus après sa création', async () => {
+    replica.sale.findFirst.mockResolvedValue(
+      savedSale([savedLine('item-1', null)]),
+    );
+
+    const sale = await service.get(USER_ID, ORG, 'sale-1');
+
+    expect(sale.lines).toHaveLength(1);
+    expect(prisma.sale.findFirst).not.toHaveBeenCalled();
+  });
+
+  it("cherche sur le master une vente que la replica n'a pas encore", async () => {
+    prisma.sale.findFirst.mockResolvedValue(savedSale());
+
+    const sale = await service.get(USER_ID, ORG, 'sale-1');
+
+    expect(sale.id).toBe('sale-1');
+    expect(replica.sale.findFirst).toHaveBeenCalled();
   });
 
   it('supprime une vente en remettant ses exemplaires au stock, tels qu’ils en sont sortis', async () => {

@@ -16,6 +16,7 @@ import {
 import { IdentityService, SALE_MANAGE } from './identity.service';
 import { InventoryService, type InventoryItem } from './inventory.service';
 import { PurchaseService } from './purchase.service';
+import { READ_REPLICA } from './read-replica';
 import {
   CreateSaleDto,
   ListSalesDto,
@@ -157,6 +158,7 @@ export class SaleService {
 
   constructor(
     @Inject(PrismaClient) private readonly prisma: PrismaClient,
+    @Inject(READ_REPLICA) private readonly replica: PrismaClient,
     private readonly identity: IdentityService,
     private readonly inventory: InventoryService,
     private readonly purchase: PurchaseService,
@@ -208,6 +210,14 @@ export class SaleService {
     query: SalesSummaryQueryDto,
   ): Promise<SalesSummaryDto> {
     await this.identity.getPermissions(userId, organizationId);
+    return this.totals(organizationId, query);
+  }
+
+  // Sans utilisateur ni permission : réservé aux autres services.
+  async totals(
+    organizationId: string,
+    query: SalesSummaryQueryDto,
+  ): Promise<SalesSummaryDto> {
     const where = {
       organizationId,
       soldAt: {
@@ -253,7 +263,12 @@ export class SaleService {
     id: string,
   ): Promise<SaleDetailDto> {
     await this.identity.getPermissions(userId, organizationId);
-    return toDetailDto(await this.findOrThrow(organizationId, id));
+    // Une vente ne change plus après sa création : la replica suffit, et le
+    // master répond pour une vente qu'elle n'a pas encore reçue.
+    const sale =
+      (await this.find(this.replica, organizationId, id)) ??
+      (await this.findOrThrow(organizationId, id));
+    return toDetailDto(sale);
   }
 
   // La vente est enregistrée avant la sortie du stock : l'unicité de
@@ -419,11 +434,15 @@ export class SaleService {
     }
   }
 
-  private async findOrThrow(organizationId: string, id: string) {
-    const sale = await this.prisma.sale.findFirst({
+  private find(client: PrismaClient, organizationId: string, id: string) {
+    return client.sale.findFirst({
       where: { id, organizationId },
       include: WITH_LINES,
     });
+  }
+
+  private async findOrThrow(organizationId: string, id: string) {
+    const sale = await this.find(this.prisma, organizationId, id);
     if (!sale) throw new NotFoundException('Vente introuvable');
     return sale;
   }

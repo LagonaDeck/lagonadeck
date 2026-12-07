@@ -6,6 +6,7 @@ import { PrismaClient } from './generated/prisma/client';
 import { MailService } from './mail/mail.service';
 import { InternalGuard } from './internal.guard';
 import { GroupController } from './organization/group.controller';
+import { InternalController } from './organization/internal.controller';
 import { InvitationController } from './organization/invitation.controller';
 import { InvitationService } from './organization/invitation.service';
 import { GroupService } from './organization/group.service';
@@ -17,6 +18,14 @@ import { LoginThrottleService } from './session/login-throttle.service';
 import { SessionService } from './session/session.service';
 import { UserController } from './user/user.controller';
 import { UserService } from './user/user.service';
+import { READ_REPLICA } from './read-replica';
+
+// Sans délai, une connexion ouverte pendant un redémarrage de la base attend
+// environ 2 minutes que le noyau abandonne.
+const prismaClient = (connectionString?: string) =>
+  new PrismaClient({
+    adapter: new PrismaPg({ connectionString, connectionTimeoutMillis: 5000 }),
+  });
 
 @Module({
   controllers: [
@@ -25,6 +34,7 @@ import { UserService } from './user/user.service';
     InvitationController,
     OrganizationController,
     GroupController,
+    InternalController,
   ],
   providers: [
     UserService,
@@ -37,12 +47,14 @@ import { UserService } from './user/user.service';
     MailService,
     {
       provide: PrismaClient,
+      useFactory: () => prismaClient(process.env.DATABASE_URL),
+    },
+    {
+      provide: READ_REPLICA,
       useFactory: () =>
-        new PrismaClient({
-          adapter: new PrismaPg({
-            connectionString: process.env.DATABASE_URL,
-          }),
-        }),
+        prismaClient(
+          process.env.DATABASE_REPLICA_URL ?? process.env.DATABASE_URL,
+        ),
     },
   ],
 })

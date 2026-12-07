@@ -119,7 +119,7 @@ bootstrapApplication(AppComponent, {
                 import('./app/management/management.component').then(
                   (m) => m.ManagementComponent,
                 ),
-              title: 'Signalements cartes incomplètes',
+              title: 'Signalements produits incomplets',
             },
           ],
         },

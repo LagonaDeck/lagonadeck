@@ -1,4 +1,4 @@
-import { Inject, Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { gunzipSync } from 'node:zlib';
 import { cardmarketLinks, readTarFiles, tcgdexCards } from './card-details';
 import { PrismaClient } from './generated/prisma/client';
@@ -11,7 +11,6 @@ const CARDMARKET_POKEMON = 6;
 const TCGDEX_ARCHIVE_URL =
   'https://codeload.github.com/tcgdex/cards-database/tar.gz/refs/heads/master';
 const HEADERS = { 'user-agent': 'LagonaDeck/1.0' };
-const SYNC_CHECK_INTERVAL_MS = 60 * 60 * 1000;
 const SYNC_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const DOWNLOAD_TIMEOUT_MS = 5 * 60 * 1000;
 
@@ -52,20 +51,11 @@ const SEARCH_ALIASES: Partial<Record<ProductType, string>> = {
  * ou en échec n'efface rien, les produits gardent leurs dernières données.
  */
 @Injectable()
-export class CatalogSyncService implements OnModuleInit {
+export class CatalogSyncService {
   private readonly logger = new Logger(CatalogSyncService.name);
   private running = false;
 
   constructor(@Inject(PrismaClient) private readonly prisma: PrismaClient) {}
-
-  onModuleInit() {
-    const run = () =>
-      void this.syncAll().catch((error) =>
-        this.logger.error(`Échec de la synchronisation : ${error}`),
-      );
-    run();
-    setInterval(run, SYNC_CHECK_INTERVAL_MS).unref();
-  }
 
   async syncAll(): Promise<void> {
     if (this.running) return;

@@ -166,6 +166,11 @@ export class InventoryService {
     organizationId: string,
   ): Promise<InventorySummaryDto> {
     await this.identity.getPermissions(userId, organizationId);
+    return this.totals(organizationId);
+  }
+
+  // Sans utilisateur ni permission : réservé aux autres services.
+  async totals(organizationId: string): Promise<InventorySummaryDto> {
     const [summary] = await this.prisma.$queryRaw<
       { itemCount: number; value: Prisma.Decimal; unpricedItemCount: number }[]
     >`
