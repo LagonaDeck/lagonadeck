@@ -85,6 +85,14 @@ export class RemoveInventoryItemsDto {
   @ArrayMinSize(1)
   @ArrayMaxSize(MAX_BATCH_SIZE)
   ids!: string[];
+
+  @ApiPropertyOptional({
+    description:
+      'Refuse tout le lot si un exemplaire n’est plus au stock, au lieu de l’ignorer.',
+  })
+  @IsOptional()
+  @IsBoolean()
+  requireAll?: boolean;
 }
 
 export class ListInventoryDto {

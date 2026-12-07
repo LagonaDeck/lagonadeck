@@ -43,6 +43,12 @@ const isPrismaError = (error: unknown, code: string) =>
 const rejectedByInventory = (error: unknown) =>
   error instanceof HttpException && error.getStatus() < 500;
 
+const isConflict = (error: unknown) =>
+  error instanceof HttpException && error.getStatus() === 409;
+
+const stackOf = (error: unknown) =>
+  error instanceof Error ? error.stack : String(error);
+
 // La marge ne compte que les exemplaires au coût connu : un exemplaire entré
 // au stock sans achat la gonflerait de tout son prix.
 interface Totals {
@@ -314,23 +320,46 @@ export class SaleService {
   ): Promise<void> {
     await this.identity.requirePermission(userId, organizationId, SALE_MANAGE);
     const sale = await this.findOrThrow(organizationId, id);
-    const inStock = await this.inventory.findItems(
-      userId,
-      organizationId,
-      sale.lines.map(({ inventoryItemId }) => inventoryItemId),
-    );
-    const returned = new Set(inStock.map(({ id }) => id));
-    const missing = sale.lines.filter(
-      ({ inventoryItemId }) => !returned.has(inventoryItemId),
-    );
+    const missing = await this.toPutBack(userId, organizationId, sale.lines);
     if (missing.length > 0) {
-      await this.inventory.addItems(
-        userId,
-        organizationId,
-        missing.map(toInventoryItem),
-      );
+      try {
+        await this.inventory.addItems(
+          userId,
+          organizationId,
+          missing.map(toInventoryItem),
+        );
+      } catch (error) {
+        // Une suppression simultanée de la même vente a pu les remettre.
+        const stillMissing = isConflict(error)
+          ? await this.toPutBack(userId, organizationId, sale.lines)
+          : missing;
+        if (stillMissing.length > 0) throw error;
+      }
     }
     await this.prisma.sale.deleteMany({ where: { id, organizationId } });
+  }
+
+  // Un exemplaire acheté dont l'achat a été supprimé depuis la vente ne revient
+  // pas : supprimer l'achat l'aurait retiré du stock.
+  private async toPutBack(
+    userId: string,
+    organizationId: string,
+    lines: SaleLine[],
+  ): Promise<SaleLine[]> {
+    const ids = lines.map(({ inventoryItemId }) => inventoryItemId);
+    const [inStock, purchased] = await Promise.all([
+      this.inventory.findItems(userId, organizationId, ids),
+      this.purchase.findItems(userId, organizationId, ids),
+    ]);
+    const returned = new Set(inStock.map(({ id }) => id));
+    const stillPurchased = new Set(
+      purchased.map(({ inventoryItemId }) => inventoryItemId),
+    );
+    return lines.filter(
+      ({ inventoryItemId, cost }) =>
+        !returned.has(inventoryItemId) &&
+        (cost === null || stillPurchased.has(inventoryItemId)),
+    );
   }
 
   private async save(
@@ -371,11 +400,19 @@ export class SaleService {
     try {
       await this.inventory.removeItems(userId, organizationId, ids);
     } catch (error) {
-      await this.prisma.sale.deleteMany({ where: { id: saleId } });
+      try {
+        await this.prisma.sale.deleteMany({ where: { id: saleId } });
+      } catch (cancelError) {
+        this.logger.error(
+          `Vente ${saleId} non annulée après l'échec de la sortie du stock (organisation ${organizationId}) : ${ids.join(', ')}`,
+          stackOf(cancelError),
+        );
+        throw error;
+      }
       if (!rejectedByInventory(error)) {
         this.logger.error(
           `Vente annulée, exemplaires peut-être sortis du stock (organisation ${organizationId}) : ${ids.join(', ')}`,
-          error instanceof Error ? error.stack : String(error),
+          stackOf(error),
         );
       }
       throw error;

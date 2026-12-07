@@ -182,7 +182,7 @@ mail-service, ruff puis pytest via uv.
     un `InventoryItem` (il aura son emplacement et ses photos) ;
   - ajout et retrait en lot (`POST` et `DELETE inventory/batch`, 100 au plus),
     en une requête, tout ou rien ; les ids du lot sont choisis par l'appelant,
-    le retrait ignore ceux déjà retirés ;
+    le retrait ignore ceux déjà retirés, sauf avec `requireAll` (409) ;
   - une carte à l'unité est brute (état obligatoire) ou gradée (société et note
     à la place de l'état) ; une carte gradée n'est pas valorisée au Price Trend ;
   - une carte à l'unité peut être une reverse (`InventoryItem.reverse`), refusée
@@ -222,11 +222,13 @@ mail-service, ruff puis pytest via uv.
     coût d'achat (`null` hors achat) ; la marge ne compte que les exemplaires
     au coût connu ;
   - la vente est enregistrée avant la sortie du stock : `SaleLine.inventoryItemId`
-    unique empêche de vendre deux fois le même exemplaire (409) ; si la sortie
-    du stock échoue, la vente est supprimée, et sans réponse d'inventory, les
-    ids sont loggés ;
+    unique empêche de vendre deux fois le même exemplaire (409) ; la sortie du
+    stock est refusée si un exemplaire l'a déjà quitté (`requireAll`) ; si elle
+    échoue, la vente est supprimée, et sans réponse d'inventory, les ids sont
+    loggés ;
   - supprimer une vente remet ses exemplaires au stock avec leurs ids
-    (correction de saisie ou retour), sauf ceux qui y sont déjà.
+    (correction de saisie ou retour), sauf ceux qui y sont déjà et ceux dont
+    l'achat a été supprimé depuis la vente.
 - **mail** :
   - les liens des e-mails sont construits par mail-service à partir de
     `APP_URL`, jamais reçus de l'appelant ; les valeurs saisies par les

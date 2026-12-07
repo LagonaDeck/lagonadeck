@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Logger,
   NotFoundException,
@@ -341,6 +342,36 @@ describe('SaleService', () => {
     logError.mockRestore();
   });
 
+  it('annule la vente quand un exemplaire a quitté le stock depuis sa lecture', async () => {
+    inStock(inventoryItem('item-1', null));
+    inventory.removeItems.mockRejectedValue(new ConflictException());
+
+    await expect(
+      service.create(USER_ID, ORG, sold([item('item-1')])),
+    ).rejects.toThrow(ConflictException);
+    expect(prisma.sale.deleteMany).toHaveBeenCalledWith({
+      where: { id: 'sale-1' },
+    });
+  });
+
+  it("logge la vente et ses exemplaires si elle ne peut être annulée, puis renvoie l'erreur d'inventory", async () => {
+    const logError = jest
+      .spyOn(Logger.prototype, 'error')
+      .mockImplementation(() => undefined);
+    inStock(inventoryItem('item-1', null));
+    inventory.removeItems.mockRejectedValue(new ForbiddenException());
+    prisma.sale.deleteMany.mockRejectedValue(new Error('base indisponible'));
+
+    await expect(
+      service.create(USER_ID, ORG, sold([item('item-1')])),
+    ).rejects.toThrow(ForbiddenException);
+    expect(logError).toHaveBeenCalledWith(
+      expect.stringMatching(/sale-1.*item-1/),
+      expect.anything(),
+    );
+    logError.mockRestore();
+  });
+
   it('refuse la vente sans la permission, avant de toucher au stock', async () => {
     identity.requirePermission.mockRejectedValue(new ForbiddenException());
 
@@ -429,6 +460,7 @@ describe('SaleService', () => {
       savedSale([savedLine('item-1', '20.00'), savedLine('item-2', null)]),
     );
     inventory.findItems.mockResolvedValue([]);
+    purchasedAt(['item-1', '20.00']);
 
     await service.remove(USER_ID, ORG, 'sale-1');
 
@@ -458,6 +490,35 @@ describe('SaleService', () => {
     expect(inventory.addItems).toHaveBeenCalledWith(USER_ID, ORG, [
       expect.objectContaining({ id: 'item-2' }),
     ]);
+  });
+
+  it("ne remet pas au stock un exemplaire dont l'achat a été supprimé depuis la vente", async () => {
+    prisma.sale.findFirst.mockResolvedValue(
+      savedSale([savedLine('item-1', '20.00'), savedLine('item-2', null)]),
+    );
+    inventory.findItems.mockResolvedValue([]);
+
+    await service.remove(USER_ID, ORG, 'sale-1');
+
+    expect(inventory.addItems).toHaveBeenCalledWith(USER_ID, ORG, [
+      expect.objectContaining({ id: 'item-2' }),
+    ]);
+  });
+
+  it('supprime la vente quand une suppression simultanée a déjà remis ses exemplaires', async () => {
+    prisma.sale.findFirst.mockResolvedValue(
+      savedSale([savedLine('item-1', null)]),
+    );
+    inventory.findItems
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([inventoryItem('item-1', null)]);
+    inventory.addItems.mockRejectedValue(new ConflictException());
+
+    await service.remove(USER_ID, ORG, 'sale-1');
+
+    expect(prisma.sale.deleteMany).toHaveBeenCalledWith({
+      where: { id: 'sale-1', organizationId: ORG },
+    });
   });
 
   it('garde la vente si ses exemplaires ne peuvent être remis au stock', async () => {

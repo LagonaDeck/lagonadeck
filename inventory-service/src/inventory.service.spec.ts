@@ -500,13 +500,34 @@ describe('InventoryService', () => {
       ).rejects.toThrow(ConflictException);
     });
 
-    it('retire un lot du stock de l’organisation, même déjà en partie retiré', async () => {
-      prisma.inventoryItem.deleteMany.mockResolvedValue({ count: 1 });
+    describe('retrait en lot', () => {
+      beforeEach(() =>
+        prisma.$transaction.mockImplementation(
+          (run: (tx: typeof prisma) => Promise<void>) => run(prisma),
+        ),
+      );
 
-      await service.removeMany(USER_ID, 'org-a', { ids: ['item-1', 'item-2'] });
+      it('retire un lot du stock de l’organisation, même déjà en partie retiré', async () => {
+        prisma.inventoryItem.deleteMany.mockResolvedValue({ count: 1 });
 
-      expect(prisma.inventoryItem.deleteMany).toHaveBeenCalledWith({
-        where: { organizationId: 'org-a', id: { in: ['item-1', 'item-2'] } },
+        await service.removeMany(USER_ID, 'org-a', {
+          ids: ['item-1', 'item-2'],
+        });
+
+        expect(prisma.inventoryItem.deleteMany).toHaveBeenCalledWith({
+          where: { organizationId: 'org-a', id: { in: ['item-1', 'item-2'] } },
+        });
+      });
+
+      it('refuse tout le lot avec requireAll si un exemplaire n’est plus au stock', async () => {
+        prisma.inventoryItem.deleteMany.mockResolvedValue({ count: 1 });
+
+        await expect(
+          service.removeMany(USER_ID, 'org-a', {
+            ids: ['item-1', 'item-2'],
+            requireAll: true,
+          }),
+        ).rejects.toThrow(ConflictException);
       });
     });
 

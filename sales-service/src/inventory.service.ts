@@ -47,7 +47,8 @@ export class InventoryService {
     });
   }
 
-  // Un exemplaire déjà retiré est ignoré : le retrait peut être rejoué.
+  // Tout ou rien : si un exemplaire n'est plus au stock, inventory refuse le
+  // lot (409) et rien n'est retiré.
   async removeItems(
     userId: string,
     organizationId: string,
@@ -55,7 +56,7 @@ export class InventoryService {
   ): Promise<void> {
     await this.call(userId, organizationId, '/batch', {
       method: 'DELETE',
-      body: { ids },
+      body: { ids, requireAll: true },
     });
   }
 
