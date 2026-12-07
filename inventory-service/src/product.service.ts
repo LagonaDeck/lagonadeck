@@ -14,6 +14,7 @@ import {
   ProductDto,
   SearchProductsDto,
 } from './product.dto';
+import { READ_REPLICA } from './read-replica';
 
 const MAX_SEARCH_WORDS = 8;
 const HISTORY_DAYS = 365;
@@ -113,14 +114,20 @@ export async function searchRows<T>(
 
 @Injectable()
 export class ProductService {
-  constructor(@Inject(PrismaClient) private readonly prisma: PrismaClient) {}
+  constructor(
+    @Inject(PrismaClient) private readonly prisma: PrismaClient,
+    @Inject(READ_REPLICA) private readonly replica: PrismaClient,
+  ) {}
 
+  // Sur la replica : un produit tout juste ajouté ou corrigé peut y arriver avec
+  // un léger retard, sans gêner la recherche.
+  //
   // Le nom le plus proche du premier mot d'abord : « dracofeu » est plus près
   // de « dracaufeu » (2 lettres) que de « draco » (3), ce que les trigrammes
   // ne distinguent pas.
   async search(query: SearchProductsDto): Promise<ProductDto[]> {
     const rows = await searchRows<{ id: string }>(
-      this.prisma,
+      this.replica,
       Prisma.sql`
       SELECT p."id" FROM "Product" p
       WHERE ${searchCondition(query.search)}
@@ -131,7 +138,7 @@ export class ProductService {
         p."name", p."id"
       LIMIT ${query.take} OFFSET ${query.skip}`,
     );
-    const products = await this.prisma.product.findMany({
+    const products = await this.replica.product.findMany({
       where: { id: { in: rows.map(({ id }) => id) } },
       include: WITH_CARDMARKET,
     });

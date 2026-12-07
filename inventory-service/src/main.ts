@@ -12,6 +12,14 @@ import { ProductController } from './product.controller';
 import { ProductService } from './product.service';
 import { ReportController } from './report.controller';
 import { ReportService } from './report.service';
+import { READ_REPLICA } from './read-replica';
+
+// Sans délai, une connexion ouverte pendant un redémarrage de la base attend
+// environ 2 minutes que le noyau abandonne.
+const prismaClient = (connectionString?: string) =>
+  new PrismaClient({
+    adapter: new PrismaPg({ connectionString, connectionTimeoutMillis: 5000 }),
+  });
 
 @Module({
   controllers: [ReportController, ProductController, InventoryController],
@@ -23,12 +31,14 @@ import { ReportService } from './report.service';
     CatalogSyncService,
     {
       provide: PrismaClient,
+      useFactory: () => prismaClient(process.env.DATABASE_URL),
+    },
+    {
+      provide: READ_REPLICA,
       useFactory: () =>
-        new PrismaClient({
-          adapter: new PrismaPg({
-            connectionString: process.env.DATABASE_URL,
-          }),
-        }),
+        prismaClient(
+          process.env.DATABASE_REPLICA_URL ?? process.env.DATABASE_URL,
+        ),
     },
   ],
 })

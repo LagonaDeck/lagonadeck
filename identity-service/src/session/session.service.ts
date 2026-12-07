@@ -7,6 +7,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { Prisma, PrismaClient } from '../generated/prisma/client';
+import { READ_REPLICA } from '../read-replica';
 import { verifyPassword } from '../user/utils/password.util';
 import { LoginThrottleService } from './login-throttle.service';
 import { LoginDto, SessionDto } from './models/dtos/session.dto';
@@ -32,6 +33,7 @@ export class SessionService implements OnModuleInit {
 
   constructor(
     @Inject(PrismaClient) private readonly prisma: PrismaClient,
+    @Inject(READ_REPLICA) private readonly replica: PrismaClient,
     private readonly throttle: LoginThrottleService,
   ) {}
 
@@ -84,10 +86,13 @@ export class SessionService implements OnModuleInit {
   }
 
   async findSession(token: string) {
-    const session = await this.prisma.session.findUnique({
-      where: { id: hashToken(token) },
-      include: { user: true },
-    });
+    const find = (client: PrismaClient) =>
+      client.session.findUnique({
+        where: { id: hashToken(token) },
+        include: { user: true },
+      });
+    // Une session ouverte à l'instant peut ne pas être encore répliquée.
+    const session = (await find(this.replica)) ?? (await find(this.prisma));
     if (!session || session.expiresAt <= new Date()) {
       throw new UnauthorizedException('Session invalide');
     }

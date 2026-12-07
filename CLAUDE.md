@@ -45,6 +45,9 @@ Docker Compose. mail-service : Python 3.14, FastAPI, uv, pytest, ruff.
   (aio-pika) de la file `mail-service` : chaque événement `mail.send` envoie un
   template (`account-confirmation`, `workspace-invitation`) par SMTP ; Mailpit
   en dev.
+- `autoscaler/` : script shell (image `docker:cli`) qui scale le stack Swarm de
+  démo (`swarm.compose.yaml`). Stack, load balancing, replicas et autoscaling :
+  `docs/deploiement-swarm.md`.
 
 **Commandes** :
 
@@ -58,6 +61,8 @@ make lint                            # ESLint dans les 6 projets, ruff pour mail
 make quality                         # make format puis make lint
 make docker-dev-up-rebuild           # tout le système en arrière-plan (dev.compose.yaml fait un include: des composes des projets)
 make docker-dev-down                 # arrête la stack
+make docker-swarm-deploy             # stack Swarm de démo (images prod) : localhost:8000, Mailpit :8026
+make docker-swarm-lb                 # charge l'API : load balancing et autoscaling visibles
 ```
 
 Dans le dossier d'un projet :
@@ -105,7 +110,9 @@ mail-service, ruff puis pytest via uv.
   - le client est généré dans `src/generated/prisma` (gitignoré) ;
   - il est fourni par une factory `{ provide: PrismaClient }` dans `main.ts`
     et injecté avec `@Inject(PrismaClient)` ;
-  - dans les specs, on le mocke avec `useValue`.
+  - dans les specs, on le mocke avec `useValue` ;
+  - `READ_REPLICA` : client des lectures qui tolèrent un léger retard, sur
+    `DATABASE_REPLICA_URL` ; sans elle (dev, tests), c'est le master.
 - **Erreurs Prisma** : elles sont traduites en HTTP sans pré-contrôle
   (`P2002` → 409, `P2025` → 404).
 - **Jest et `module: nodenext`** : le `moduleNameMapper` jest gère les imports
@@ -120,6 +127,8 @@ mail-service, ruff puis pytest via uv.
   - routes authentifiées par `SessionGuard` (`x-user-id` transmis par la
     gateway) et `@CurrentUserId()` ; seule `/api/sessions/current` lit le token
     en `Bearer` ;
+  - `findSession` lit la replica (`READ_REPLICA`), puis le master si la session
+    n'y est pas encore ; les autres lectures restent sur le master ;
   - tout accès à une organisation passe par `OrganizationAccessService`
     (`getPermissions`, `requirePermission`) au début de la méthode de service :
     404 pour un non-membre, 403 sans la permission ;
@@ -172,7 +181,7 @@ mail-service, ruff puis pytest via uv.
   - recherche (`searchCondition`) : chaque mot commence un mot du nom (français
     ou anglais), du set ou du numéro (`searchText` normalisé, index trigram) ;
     dès 4 lettres, tolérance aux fautes (`pg_trgm`, seuil 0,45) ; classement par
-    distance d'édition (`fuzzystrmatch`) ;
+    distance d'édition (`fuzzystrmatch`) ; elle lit la replica (`READ_REPLICA`) ;
   - l'accès passe par identity (`IdentityService`, avec `x-user-id`) :
     lecture pour un membre, écriture avec `INVENTORY_MANAGE` ;
   - le stock est fait d'exemplaires uniques, sans quantité : chaque ajout crée
@@ -206,7 +215,10 @@ mail-service, ruff puis pytest via uv.
     restes ;
   - supprimer un achat retire ses exemplaires du stock (correction de saisie) ;
   - la fiche d'un exemplaire affiche son coût d'achat
-    (`GET purchases/items/:inventoryItemId`, 404 hors achat).
+    (`GET purchases/items/:inventoryItemId`, 404 hors achat) ;
+  - un achat ne change plus après sa création : son détail et le coût d'un
+    exemplaire sont lus sur la replica, puis sur le master s'ils n'y sont pas
+    encore.
 - **mail** :
   - les liens des e-mails sont construits par mail-service à partir de
     `APP_URL`, jamais reçus de l'appelant ; les valeurs saisies par les
@@ -234,7 +246,9 @@ mail-service, ruff puis pytest via uv.
   - pas de lib partagée en dessous de 3 services qui partagent le même contrat.
 - **Docker** :
   - deux stages : `dev` (`npm ci`, build, `start:dev`) et `prod`
-    (`npm ci --omit=dev` et `dist`) ; le frontend est servi par nginx en prod ;
+    (`npm ci --omit=dev`, `dist`, et `prisma/` pour `prisma migrate deploy` au
+    démarrage, d'où `prisma` en `dependencies`) ; le frontend est servi par
+    nginx en prod ;
     mail-service : `uv sync --locked` puis uvicorn (`--reload` en dev) ;
   - chaque compose de service déclare son propre Postgres (et MinIO pour
     media, Mailpit et RabbitMQ pour mail-service).

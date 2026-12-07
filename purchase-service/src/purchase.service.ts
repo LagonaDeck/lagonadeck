@@ -26,6 +26,7 @@ import {
   PurchasedItemDto,
   PurchasesSummaryDto,
 } from './purchase.dto';
+import { READ_REPLICA } from './read-replica';
 
 // Le lot entre au stock en une seule requête à inventory, limitée à 100.
 export const MAX_ITEMS = 100;
@@ -116,6 +117,7 @@ export class PurchaseService {
 
   constructor(
     @Inject(PrismaClient) private readonly prisma: PrismaClient,
+    @Inject(READ_REPLICA) private readonly replica: PrismaClient,
     private readonly identity: IdentityService,
     private readonly inventory: InventoryService,
   ) {}
@@ -192,10 +194,12 @@ export class PurchaseService {
     inventoryItemId: string,
   ): Promise<PurchasedItemDto> {
     await this.identity.getPermissions(userId, organizationId);
-    const line = await this.prisma.purchaseLine.findFirst({
-      where: { inventoryItemId, purchase: { organizationId } },
-      include: { purchase: true },
-    });
+    const line = await this.replicaFirst((client) =>
+      client.purchaseLine.findFirst({
+        where: { inventoryItemId, purchase: { organizationId } },
+        include: { purchase: true },
+      }),
+    );
     if (!line) throw new NotFoundException('Exemplaire sans achat');
     return {
       purchaseId: line.purchaseId,
@@ -325,11 +329,21 @@ export class PurchaseService {
   }
 
   private async findOrThrow(organizationId: string, id: string) {
-    const purchase = await this.prisma.purchase.findFirst({
-      where: { id, organizationId },
-      include: WITH_LINES,
-    });
+    const purchase = await this.replicaFirst((client) =>
+      client.purchase.findFirst({
+        where: { id, organizationId },
+        include: WITH_LINES,
+      }),
+    );
     if (!purchase) throw new NotFoundException('Achat introuvable');
     return purchase;
+  }
+
+  // Un achat ne change plus après sa création : la replica suffit, et le master
+  // répond pour un achat qu'elle n'a pas encore reçu.
+  private async replicaFirst<T>(
+    read: (client: PrismaClient) => Promise<T | null>,
+  ): Promise<T | null> {
+    return (await read(this.replica)) ?? (await read(this.prisma));
   }
 }

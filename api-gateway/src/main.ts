@@ -1,5 +1,7 @@
-import { Module } from '@nestjs/common';
+import { Logger, Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
+import { IncomingMessage, ServerResponse } from 'node:http';
+import { hostname } from 'node:os';
 import { AuthController } from './auth.controller';
 import { OrganizationController } from './organization.controller';
 import { ProductController } from './product.controller';
@@ -22,6 +24,16 @@ async function bootstrap() {
   if (!process.env.INTERNAL_TOKEN) throw new Error('INTERNAL_TOKEN is not set');
 
   const app = await NestFactory.create(AppModule);
+  // Montre quelle task a répondu : le load balancing de Swarm se voit avec
+  // curl et dans les logs de chaque conteneur.
+  const logger = new Logger('HTTP');
+  app.use((req: IncomingMessage, res: ServerResponse, next: () => void) => {
+    res.setHeader('x-served-by', hostname());
+    res.on('finish', () =>
+      logger.log(`${req.method} ${req.url} ${res.statusCode}`),
+    );
+    next();
+  });
   app.setGlobalPrefix('api');
   await app.listen(process.env.PORT ?? 3000);
 }
