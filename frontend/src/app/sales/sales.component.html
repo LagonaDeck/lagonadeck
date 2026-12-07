@@ -1,0 +1,122 @@
+<div class="page-header">
+  <h1>Ventes</h1>
+  @if (canManage()) {
+    <a class="small-button" routerLink="new">
+      <svg lucidePlus [size]="16" aria-hidden="true"></svg>
+      Nouvelle vente
+    </a>
+  }
+</div>
+
+<dl class="summary">
+  <div>
+    <dt>Chiffre d’affaires</dt>
+    <dd>{{ formatPrice(totals().revenue) }}</dd>
+  </div>
+  <div>
+    <dt>Marge</dt>
+    <dd [class.loss]="isLoss(totals().margin)">
+      {{ formatPrice(totals().margin) }}
+    </dd>
+  </div>
+  <div>
+    <dt>Nombre de ventes</dt>
+    <dd>{{ count(totals().saleCount) }}</dd>
+  </div>
+</dl>
+@if (totals().uncostedItemCount > 0) {
+  <p class="hint">
+    {{ totals().uncostedItemCount }}
+    {{
+      totals().uncostedItemCount > 1
+        ? 'exemplaires vendus ne sont pas comptés'
+        : 'exemplaire vendu n’est pas compté'
+    }}
+    dans la marge : entré au stock hors achat, sans coût connu.
+  </p>
+}
+
+<div class="table">
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Date</th>
+        <th scope="col">Acheteur</th>
+        <th scope="col" class="number">Exemplaires</th>
+        <th scope="col" class="number">Encaissé</th>
+        <th scope="col" class="number">Marge</th>
+        <th scope="col"><span class="visually-hidden">Actions</span></th>
+      </tr>
+    </thead>
+    <tbody>
+      @for (sale of list(); track sale.id) {
+        <tr>
+          <td>{{ formatDate(sale.soldAt) }}</td>
+          <td>{{ sale.buyer }}</td>
+          <td class="number">{{ sale.itemCount }}</td>
+          <td class="number" title="Prix moins frais">
+            {{ formatPrice(sale.revenue) }}
+          </td>
+          <td
+            class="number"
+            [class.loss]="isLoss(sale.margin)"
+            title="Encaissé moins le coût d’achat des exemplaires"
+          >
+            {{ formatPrice(sale.margin) }}
+          </td>
+          <td>
+            <a
+              class="small-button"
+              [routerLink]="sale.id"
+              [attr.aria-label]="
+                'Voir la vente ' + sale.buyer + ' du ' + formatDate(sale.soldAt)
+              "
+            >
+              <svg lucideEye [size]="16" aria-hidden="true"></svg>
+              Voir
+            </a>
+          </td>
+        </tr>
+      } @empty {
+        <tr>
+          <td class="empty" colspan="6">
+            @if (sales.isLoading()) {
+              Chargement…
+            } @else {
+              Aucune vente trouvée.
+            }
+          </td>
+        </tr>
+      }
+    </tbody>
+  </table>
+</div>
+
+@if (page() > 0 || hasNextPage()) {
+  <nav class="pagination" aria-label="Pages des ventes">
+    <button
+      type="button"
+      class="icon-button"
+      aria-label="Page précédente"
+      [disabled]="page() === 0"
+      (click)="page.set(page() - 1)"
+    >
+      <svg lucideChevronLeft [size]="18" aria-hidden="true"></svg>
+    </button>
+    <span>Page {{ page() + 1 }}</span>
+    <button
+      type="button"
+      class="icon-button"
+      aria-label="Page suivante"
+      [disabled]="!hasNextPage()"
+      (click)="page.set(page() + 1)"
+    >
+      <svg lucideChevronRight [size]="18" aria-hidden="true"></svg>
+    </button>
+  </nav>
+}
+
+<p class="hint">
+  Le prix d’une vente est réparti entre ses exemplaires au prorata de leur Price
+  Trend Cardmarket, sauf prix saisi à la main ; les frais au prorata du prix.
+</p>

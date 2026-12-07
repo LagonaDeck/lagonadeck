@@ -106,9 +106,13 @@ export class InventoryController {
   @HttpCode(204)
   @ApiOperation({
     summary:
-      'Retire un lot d’exemplaires du stock ; ceux déjà retirés sont ignorés (INVENTORY_MANAGE).',
+      'Retire un lot d’exemplaires du stock ; ceux déjà retirés sont ignorés, sauf avec requireAll (INVENTORY_MANAGE).',
   })
   @ApiResponse({ status: 403, description: 'Permission insuffisante.' })
+  @ApiResponse({
+    status: 409,
+    description: 'Avec requireAll, un exemplaire n’est plus au stock.',
+  })
   removeMany(
     @CurrentUser() user: CurrentUser,
     @Param('organizationId', ParseUUIDPipe) organizationId: string,
