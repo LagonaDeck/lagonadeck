@@ -72,6 +72,30 @@ bootstrapApplication(AppComponent, {
               title: 'Achat',
             },
             {
+              path: 'sales',
+              loadComponent: () =>
+                import('./app/sales/sales.component').then(
+                  (m) => m.SalesComponent,
+                ),
+              title: 'Ventes',
+            },
+            {
+              path: 'sales/new',
+              loadComponent: () =>
+                import('./app/sale-new/sale-new.component').then(
+                  (m) => m.SaleNewComponent,
+                ),
+              title: 'Nouvelle vente',
+            },
+            {
+              path: 'sales/:saleId',
+              loadComponent: () =>
+                import('./app/sale/sale.component').then(
+                  (m) => m.SaleComponent,
+                ),
+              title: 'Vente',
+            },
+            {
               path: 'inventory',
               loadComponent: () =>
                 import('./app/inventory/inventory.component').then(

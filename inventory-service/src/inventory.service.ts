@@ -269,8 +269,13 @@ export class InventoryService {
       organizationId,
       INVENTORY_MANAGE,
     );
-    await this.prisma.inventoryItem.deleteMany({
-      where: { organizationId, id: { in: dto.ids } },
+    await this.prisma.$transaction(async (tx) => {
+      const { count } = await tx.inventoryItem.deleteMany({
+        where: { organizationId, id: { in: dto.ids } },
+      });
+      if (dto.requireAll && count < dto.ids.length) {
+        throw new ConflictException('Exemplaire déjà sorti du stock');
+      }
     });
   }
 
