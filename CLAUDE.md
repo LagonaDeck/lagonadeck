@@ -22,7 +22,7 @@ Docker Compose. mail-service : Python 3.14, FastAPI, uv, pytest, ruff.
   sombres comme le menu de gauche. Rangement de `src/app/` et rôles des
   components, services et models : `frontend/docs/architecture.md`.
 - `api-gateway/` : NestJS, seul point d'entrée HTTP, sans base. Routes
-  `/api/auth` (signup, confirm-email et confirm-email/resend, login, refresh, me en GET et PATCH, me/password, logout) qui relaient identity et
+  `/api/auth` (signup, confirm-email et confirm-email/resend, login, refresh, me en GET et PATCH, me/password, me/dashboard-widgets en GET et PUT, logout) qui relaient identity et
   gèrent les cookies `session` et `refresh` (HttpOnly). `/api/organizations/**`
   est relayé tel quel à identity, sauf `/api/organizations/:id/inventory/**`
   et `/api/products/**` relayés à inventory, et
@@ -133,8 +133,9 @@ mail-service, ruff puis pytest via uv.
   - un utilisateur fait partie de 3 organisations au plus (verrou sur sa ligne
     `User` à la création et à l'acceptation d'une invitation) ;
   - on rejoint une organisation par une invitation acceptée ; une adresse
-    sans compte reçoit une `EmailInvitation`, qui devient une invitation au
-    signup (le signup peut en accepter une, sans organisation personnelle).
+    sans compte reçoit une `EmailInvitation`, qui devient une invitation à la
+    confirmation de l'adresse (le signup peut en choisir une, acceptée à la
+    confirmation, sans organisation personnelle).
   - supprimer l'organisation ou en transférer la propriété (à un membre) est
     réservé au propriétaire (`requireOwner`), pas à une permission ;
   - équipe LagonaDeck : `User.staffPermissions` (enum `StaffPermission`,
@@ -142,8 +143,10 @@ mail-service, ruff puis pytest via uv.
     par `/api/sessions/current` ; aucune route ne les accorde (la future section
     « Gestion LagonaDeck » le fera) ;
   - login bloqué 15 min après 5 échecs pour un même email
-    (`LoginThrottleService`, en mémoire) ; sessions expirées purgées toutes les
-    heures par un `setInterval`, comme les médias PENDING.
+    (`LoginThrottleService`, en mémoire) ; sessions expirées et comptes jamais
+    confirmés dont le lien a expiré (sauf s'ils sont membres d'une
+    organisation) purgés toutes les heures par un `setInterval`, comme les
+    médias PENDING.
 - **media** :
   - le client S3 vit dans `MediaService` ;
   - type et taille sont figés dans la policy du POST pré-signé, puis
@@ -210,7 +213,15 @@ mail-service, ruff puis pytest via uv.
   - supprimer un achat retire ses exemplaires du stock (correction de saisie) ;
   - la fiche d'un exemplaire affiche son coût d'achat
     (`GET purchases/items/:inventoryItemId`, 404 hors achat) ; sales lit
-    celui de plusieurs exemplaires (`GET purchases/items?ids=`).
+    celui de plusieurs exemplaires (`GET purchases/items?ids=`) ;
+  - capital immobilisé et bénéfice potentiel (`GET purchases/stock-summary`)
+    croisent les coûts avec les prix de tout le stock (`GET inventory/prices`).
+- **tableau de bord** (`overview/` du frontend) : widgets à afficher ou
+  déplacer, choix gardés sur le compte pour suivre l'utilisateur d'un appareil
+  à l'autre (`User.dashboardWidgets`, `me/dashboard-widgets`) ; la période
+  filtre le capital investi (date d'achat) et les cartes acquises (date
+  d'entrée au stock) ; les indicateurs de ventes s'ajouteront avec le service
+  de ventes.
 - **sales** :
   - une vente (un ou plusieurs exemplaires du stock) a un acheteur, une date,
     un prix et des frais ; lecture pour un membre, écriture avec `SALE_MANAGE`
@@ -236,11 +247,15 @@ mail-service, ruff puis pytest via uv.
   - identity publie `{ eventId, mail }` sans attendre (`MailService`, `ClientRMQ`) :
     un échec est journalisé et n'annule pas l'action ;
   - mail-service traite un message à la fois et l'ack après l'envoi ; un message
-    invalide ou refusé par le SMTP (5xx) est rejeté, une panne SMTP le remet en
-    file après 5 s ;
+    invalide, impossible à construire ou refusé par le SMTP (5xx) est rejeté,
+    une panne SMTP le remet en file après 5 s ;
   - la connexion attend que l'adresse soit confirmée (`User.emailConfirmedAt`,
     token haché dans `EmailConfirmation`, valable 24 h, renvoi au plus une fois
-    par minute) ; changer d'adresse dans le profil la redemande.
+    par minute) ; organisations et invitations attendent la confirmation ;
+  - une nouvelle adresse saisie dans le profil va dans `User.pendingEmail` et ne
+    remplace `email` qu'à la confirmation : l'ancienne reste celle du compte ;
+    un lien au plus par minute (429), et `pendingEmail` est oublié quand le
+    lien expire.
 - **Communication inter-services** (inventory, purchase et sales → identity,
   purchase et sales → inventory, sales → purchase, en synchrone ; identity → mail-service en asynchrone ;
   le reste est cible) :

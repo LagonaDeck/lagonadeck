@@ -274,6 +274,51 @@ export class PurchaseDetailDto extends PurchaseDto {
   lines!: PurchaseLineDto[];
 }
 
+export class PurchasesSummaryQueryDto {
+  @ApiPropertyOptional({
+    format: 'date',
+    example: '2026-10-01',
+    description: 'Ne compte que les achats à partir de cette date.',
+  })
+  @IsOptional()
+  // Comme `purchasedAt` : une date-heure avec fuseau changerait de jour.
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, {
+    message: 'from doit être au format AAAA-MM-JJ',
+  })
+  @IsISO8601({ strict: true })
+  from?: string;
+}
+
+export class StockSummaryDto {
+  @ApiProperty({
+    type: String,
+    example: '1860.00',
+    description:
+      'Coût d’achat en EUR des exemplaires encore au stock, frais compris.',
+  })
+  immobilizedCapital!: string;
+
+  @ApiProperty({
+    type: String,
+    example: '412.50',
+    description:
+      'Valeur au Price Trend moins coût d’achat, sur les exemplaires qui ont les deux.',
+  })
+  potentialProfit!: string;
+
+  @ApiProperty({
+    description:
+      'Exemplaires achetés absents de `potentialProfit` : sans prix Cardmarket, ou carte gradée.',
+  })
+  unpricedItemCount!: number;
+
+  @ApiProperty({
+    description:
+      'Exemplaires du stock sans coût connu : ajoutés hors d’un achat.',
+  })
+  uncostedItemCount!: number;
+}
+
 export class PurchasesSummaryDto {
   @ApiProperty()
   purchaseCount!: number;

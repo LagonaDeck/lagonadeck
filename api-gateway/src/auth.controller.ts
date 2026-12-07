@@ -117,6 +117,28 @@ export class AuthController {
     });
   }
 
+  @Get('me/dashboard-widgets')
+  async dashboardWidgets(
+    @Headers('cookie') cookies: string | undefined,
+  ): Promise<unknown> {
+    return callIdentity('/api/users/me/dashboard-widgets', {
+      session: await authenticate(cookies),
+    });
+  }
+
+  @Put('me/dashboard-widgets')
+  @HttpCode(204)
+  async saveDashboardWidgets(
+    @Headers('cookie') cookies: string | undefined,
+    @Body() body: unknown,
+  ): Promise<void> {
+    await callIdentity('/api/users/me/dashboard-widgets', {
+      method: 'PUT',
+      body,
+      session: await authenticate(cookies),
+    });
+  }
+
   @Post('logout')
   @HttpCode(204)
   async logout(

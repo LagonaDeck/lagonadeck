@@ -49,7 +49,8 @@ export class InvitationService {
   }
 
   // Une adresse sans compte reçoit l'invitation par email : elle devient une
-  // invitation à la création du compte avec cette adresse.
+  // invitation quand un compte confirme cette adresse, à l'inscription ou
+  // après un changement d'adresse dans le profil.
   inviteByEmail(organizationId: string, email: string) {
     return this.http.post(
       `/api/organizations/${organizationId}/email-invitations`,
