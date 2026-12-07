@@ -4,6 +4,7 @@ import {
   ChangePasswordDto,
   CreateUserDto,
   CurrentUserDto,
+  DashboardWidgetsDto,
   UpdateProfileDto,
 } from './user.dto';
 
@@ -195,6 +196,47 @@ describe('UpdateProfileDto', () => {
   it('refuse le mot de passe, qui se change ailleurs', async () => {
     const errors = await validateProfile({ password: 'Sup3rSecret!' });
     expect(errors.some((e) => e.property === 'password')).toBe(true);
+  });
+});
+
+describe('DashboardWidgetsDto', () => {
+  const validateWidgets = (widgets: unknown) =>
+    validate(plainToInstance(DashboardWidgetsDto, { widgets }), {
+      whitelist: true,
+      forbidNonWhitelisted: true,
+    });
+
+  it('accepte une liste ordonnée de widgets, vide comprise', async () => {
+    expect(
+      await validateWidgets([
+        { id: 'stockValue', visible: true },
+        { id: 'dormantStock', visible: false },
+      ]),
+    ).toHaveLength(0);
+    expect(await validateWidgets([])).toHaveLength(0);
+  });
+
+  it('refuse un widget présent deux fois', async () => {
+    const errors = await validateWidgets([
+      { id: 'stockValue', visible: true },
+      { id: 'stockValue', visible: false },
+    ]);
+    expect(errors.some((e) => e.property === 'widgets')).toBe(true);
+  });
+
+  it('refuse un widget sans visibilité ou avec un champ inconnu', async () => {
+    expect(await validateWidgets([{ id: 'stockValue' }])).not.toHaveLength(0);
+    expect(
+      await validateWidgets([{ id: 'stockValue', visible: true, x: 1 }]),
+    ).not.toHaveLength(0);
+  });
+
+  it('refuse plus de 50 widgets', async () => {
+    const widgets = Array.from({ length: 51 }, (_, i) => ({
+      id: `widget-${i}`,
+      visible: true,
+    }));
+    expect(await validateWidgets(widgets)).not.toHaveLength(0);
   });
 });
 

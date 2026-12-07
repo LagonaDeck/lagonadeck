@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Get,
   HttpCode,
   Patch,
   Post,
@@ -24,6 +25,7 @@ import {
   ConfirmEmailDto,
   CreateUserDto,
   CurrentUserDto,
+  DashboardWidgetsDto,
   ResendConfirmationDto,
   UpdateProfileDto,
   UserPublicDto,
@@ -81,6 +83,37 @@ export class UserController {
   ): Promise<CurrentUserDto> {
     const user = await this.userService.updateProfile(userId, dto);
     return CurrentUserDto.fromEntity(user);
+  }
+
+  @Get('me/dashboard-widgets')
+  @UseGuards(SessionGuard)
+  @ApiSecurity({ internal: [], user: [] })
+  @ApiOperation({
+    summary: "Widgets du tableau de bord de l'utilisateur connecté.",
+  })
+  @ApiResponse({ status: 200, type: DashboardWidgetsDto })
+  @ApiResponse({ status: 401, description: 'Session invalide.' })
+  dashboardWidgets(
+    @CurrentUserId() userId: string,
+  ): Promise<DashboardWidgetsDto> {
+    return this.userService.dashboardWidgets(userId);
+  }
+
+  @Put('me/dashboard-widgets')
+  @HttpCode(204)
+  @UseGuards(SessionGuard)
+  @ApiSecurity({ internal: [], user: [] })
+  @ApiOperation({
+    summary:
+      "Enregistre l'ordre et la visibilité des widgets du tableau de bord.",
+  })
+  @ApiResponse({ status: 400, description: 'Widget en double ou invalide.' })
+  @ApiResponse({ status: 401, description: 'Session invalide.' })
+  saveDashboardWidgets(
+    @CurrentUserId() userId: string,
+    @Body() dto: DashboardWidgetsDto,
+  ): Promise<void> {
+    return this.userService.saveDashboardWidgets(userId, dto);
   }
 
   @Put('me/password')

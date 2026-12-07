@@ -25,6 +25,8 @@ import {
   PurchaseLineInputDto,
   PurchasedItemDto,
   PurchasesSummaryDto,
+  PurchasesSummaryQueryDto,
+  StockSummaryDto,
 } from './purchase.dto';
 import { READ_REPLICA } from './read-replica';
 
@@ -153,23 +155,67 @@ export class PurchaseService {
   async summary(
     userId: string,
     organizationId: string,
+    { from }: PurchasesSummaryQueryDto,
   ): Promise<PurchasesSummaryDto> {
     await this.identity.getPermissions(userId, organizationId);
+    const where = {
+      organizationId,
+      purchasedAt: from ? { gte: new Date(from) } : undefined,
+    };
     const [purchases, itemCount] = await Promise.all([
       this.prisma.purchase.aggregate({
-        where: { organizationId },
+        where,
         _count: { _all: true },
         _sum: { price: true, fees: true },
       }),
-      this.prisma.purchaseLine.count({
-        where: { purchase: { organizationId } },
-      }),
+      this.prisma.purchaseLine.count({ where: { purchase: where } }),
     ]);
     const { price, fees } = purchases._sum;
     return {
       purchaseCount: purchases._count._all,
       itemCount,
       totalCost: (price ?? new Prisma.Decimal(0)).plus(fees ?? 0).toFixed(2),
+    };
+  }
+
+  // Les coûts vivent ici et le stock dans inventory : le croisement se fait
+  // ici, sur tout le stock, car un total sur une page serait faux.
+  async stockSummary(
+    userId: string,
+    organizationId: string,
+  ): Promise<StockSummaryDto> {
+    await this.identity.getPermissions(userId, organizationId);
+    // Seules les lignes du stock actuel : l'historique des achats n'y sert pas.
+    const stock = await this.inventory.findPrices(userId, organizationId);
+    const lines = await this.prisma.purchaseLine.findMany({
+      where: {
+        purchase: { organizationId },
+        inventoryItemId: { in: stock.map(({ id }) => id) },
+      },
+      select: { inventoryItemId: true, cost: true },
+    });
+    const costs = new Map(
+      lines.map(({ inventoryItemId, cost }) => [inventoryItemId, cost]),
+    );
+    let immobilizedCapital = new Prisma.Decimal(0);
+    let potentialProfit = new Prisma.Decimal(0);
+    let unpricedItemCount = 0;
+    let uncostedItemCount = 0;
+    for (const { id, price } of stock) {
+      const cost = costs.get(id);
+      if (!cost) {
+        uncostedItemCount++;
+        continue;
+      }
+      immobilizedCapital = immobilizedCapital.plus(cost);
+      if (price === null) unpricedItemCount++;
+      else potentialProfit = potentialProfit.plus(price).minus(cost);
+    }
+    return {
+      immobilizedCapital: immobilizedCapital.toFixed(2),
+      potentialProfit: potentialProfit.toFixed(2),
+      unpricedItemCount,
+      uncostedItemCount,
     };
   }
 
