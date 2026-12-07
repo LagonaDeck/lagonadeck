@@ -155,7 +155,7 @@ def test_price_alert_shows_the_rise_and_links_to_the_stock(sent, deliver):
     assert message["Subject"] == "Hausse de prix sur Boutique de Jane"
     summary = (
         "1 produit au-dessus de leur moyenne sur 30 jours : "
-        "Lugia-ex 9.82\u00a0€ (+50 %)"
+        "Lugia-ex 9.82\u00a0CHF (+50 %)"
     )
     assert summary in text(message)
     assert 'href="https://lagonadeck.test/app/inventory"' in html(message)
@@ -167,9 +167,9 @@ def test_monthly_report_sums_up_sales_purchases_and_stock(sent, deliver):
     [message] = sent
     assert message["Subject"] == "Résumé du mois sur Boutique de Jane"
     summary = (
-        "En novembre 2026 : 3 ventes, 245.00\u00a0€ de chiffre d'affaires et "
-        "80.50\u00a0€ de marge ; 1 achat pour 300.00\u00a0€. "
-        "Valeur du stock : 1\u202f234.00\u00a0€ pour 45 produits."
+        "En novembre 2026 : 3 ventes, 245.00\u00a0CHF de chiffre d'affaires et "
+        "80.50\u00a0CHF de marge ; 1 achat pour 300.00\u00a0CHF. "
+        "Valeur du stock : 1'234.00\u00a0CHF pour 45 produits."
     )
     assert summary in text(message)
     assert 'href="https://lagonadeck.test/app"' in html(message)

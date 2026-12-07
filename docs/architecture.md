@@ -56,7 +56,7 @@ flowchart TB
   inventory -.->|"stock.dormant<br/>price.rising"| rabbitmq
   rabbitmq -.-> notification
 
-  inventory -->|"synchro du catalogue"| external["TCGdex, Cardmarket"]
+  inventory -->|"synchro du catalogue"| external["TCGdex, Cardmarket, BCE"]
 ```
 
 Flèche pleine : appel HTTP synchrone. Flèche pointillée : événement publié
@@ -231,7 +231,7 @@ membre retiré ne la voit plus. Ouvrir la cloche marque tout comme lu
 
 Le même `alerts.check` cherche les hausses de prix : un produit au stock dont
 le Price Trend dépasse sa moyenne Cardmarket sur 30 jours d'au moins 20 % et
-2 €. Les moyennes viennent de Cardmarket, sans attendre que l'historique des
+2 CHF. Les moyennes viennent de Cardmarket, sans attendre que l'historique des
 prix se remplisse. Un même produit n'est signalé qu'une fois par semaine à une
 organisation (`PriceAlert`), et `price.rising` suit le même chemin que
 `stock.dormant`.

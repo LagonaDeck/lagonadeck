@@ -8,6 +8,9 @@ import { toSearchText } from './product.service';
 const CARDMARKET_URL = 'https://downloads.s3.cardmarket.com/productCatalog';
 // `idGame` Cardmarket de Pokémon.
 const CARDMARKET_POKEMON = 6;
+// Taux de change de référence publiés chaque jour ouvré, sans clé d'API.
+const ECB_RATES_URL =
+  'https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml';
 const TCGDEX_ARCHIVE_URL =
   'https://codeload.github.com/tcgdex/cards-database/tar.gz/refs/heads/master';
 const HEADERS = { 'user-agent': 'LagonaDeck/1.0' };
@@ -192,12 +195,15 @@ export class CatalogSyncService {
     this.logger.log(`Produits scellés : ${changed} ajoutés ou modifiés`);
   }
 
-  // Un prix absent du fichier du jour ne remplace pas le dernier prix connu.
+  // Cardmarket ne publie ses prix qu'en euros : ils sont enregistrés en CHF,
+  // au taux BCE du jour. Un prix absent du fichier du jour ne remplace pas le
+  // dernier prix connu.
   async importPrices(body: unknown): Promise<void> {
     const { createdAt, priceGuides } = body as {
       createdAt: string;
       priceGuides: CardmarketFilePrice[];
     };
+    const rate = await this.eurToChfRate();
     const rows = priceGuides.map((price) => ({
       id: price.idProduct,
       trend: price.trend,
@@ -209,12 +215,12 @@ export class CatalogSyncService {
     }));
     const updated = await this.prisma.$executeRaw`
       UPDATE "CardmarketProduct" AS c SET
-        "trend" = coalesce(g."trend", c."trend"),
-        "low" = coalesce(g."low", c."low"),
-        "avg1" = coalesce(g."avg1", c."avg1"),
-        "avg7" = coalesce(g."avg7", c."avg7"),
-        "avg30" = coalesce(g."avg30", c."avg30"),
-        "trendHolo" = coalesce(g."trendHolo", c."trendHolo"),
+        "trend" = coalesce(round(g."trend" * ${rate}::numeric, 2), c."trend"),
+        "low" = coalesce(round(g."low" * ${rate}::numeric, 2), c."low"),
+        "avg1" = coalesce(round(g."avg1" * ${rate}::numeric, 2), c."avg1"),
+        "avg7" = coalesce(round(g."avg7" * ${rate}::numeric, 2), c."avg7"),
+        "avg30" = coalesce(round(g."avg30" * ${rate}::numeric, 2), c."avg30"),
+        "trendHolo" = coalesce(round(g."trendHolo" * ${rate}::numeric, 2), c."trendHolo"),
         "priceDate" = ${createdAt}::timestamptz AT TIME ZONE 'UTC'
       FROM jsonb_to_recordset(${JSON.stringify(rows)}::jsonb) AS g(
         "id" int, "trend" numeric, "low" numeric, "avg1" numeric,
@@ -237,6 +243,17 @@ export class CatalogSyncService {
     this.logger.log(
       `Cardmarket : ${updated} prix mis à jour, ${recorded} relevés enregistrés`,
     );
+  }
+
+  private async eurToChfRate(): Promise<string> {
+    const response = await fetch(ECB_RATES_URL, {
+      headers: HEADERS,
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!response.ok) throw new Error(`Taux BCE : HTTP ${response.status}`);
+    const rate = /currency='CHF' rate='([\d.]+)'/.exec(await response.text());
+    if (!rate) throw new Error('Taux BCE : CHF absent');
+    return rate[1];
   }
 
   async importTcgdexCards(response: Response): Promise<void> {

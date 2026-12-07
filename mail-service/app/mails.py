@@ -99,9 +99,9 @@ def plural(count: int, word: str) -> str:
     return f"{count} {word}{'s' if count > 1 else ''}"
 
 
-# Comme l'app (fr-CH) : « 2 112.50 € », espaces insécables.
-def euros(amount: Decimal | float) -> str:
-    return f"{amount:,.2f}".replace(",", "\u202f") + "\u00a0€"
+# Comme l'app (fr-CH) : « 2'112.50 CHF », espace insécable.
+def francs(amount: Decimal | float) -> str:
+    return f"{amount:,.2f}".replace(",", "'") + "\u00a0CHF"
 
 
 # Les notifications de l'app, avec le même texte que la cloche.
@@ -157,7 +157,7 @@ class RisingPrice(BaseModel):
 
     def __str__(self) -> str:
         rise = round((self.trend / self.avg30 - 1) * 100)
-        return f"{self.name} {euros(self.trend)} (+{rise} %)"
+        return f"{self.name} {francs(self.trend)} (+{rise} %)"
 
 
 class PriceRising(Alert):
@@ -191,11 +191,11 @@ class MonthlyReport(Notification):
         year, month = self.month.split("-")
         summary = (
             f"En {MONTHS[int(month) - 1]} {year} : "
-            f"{plural(self.sale_count, 'vente')}, {euros(self.revenue)} de chiffre "
-            f"d'affaires et {euros(self.margin)} de marge ; "
+            f"{plural(self.sale_count, 'vente')}, {francs(self.revenue)} de chiffre "
+            f"d'affaires et {francs(self.margin)} de marge ; "
             f"{plural(self.purchase_count, 'achat')} pour "
-            f"{euros(self.purchase_total)}. Valeur du stock : "
-            f"{euros(self.stock_value)} pour {plural(self.stock_count, 'produit')}."
+            f"{francs(self.purchase_total)}. Valeur du stock : "
+            f"{francs(self.stock_value)} pour {plural(self.stock_count, 'produit')}."
         )
         return self.notification("Résumé du mois", summary, f"{app_url}/app")
 
