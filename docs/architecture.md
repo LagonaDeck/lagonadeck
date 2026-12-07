@@ -52,7 +52,7 @@ flowchart TB
   identity -.->|"mail.send"| rabbitmq
   scheduler["scheduler<br/>tâches planifiées"] -.->|"catalog.sync<br/>alerts.check"| rabbitmq
   rabbitmq -.-> inventory
-  inventory -.->|"stock.dormant"| rabbitmq
+  inventory -.->|"stock.dormant<br/>price.rising"| rabbitmq
   rabbitmq -.-> notification
 
   inventory -->|"synchro du catalogue"| external["TCGdex, Cardmarket"]
@@ -85,7 +85,7 @@ flowchart LR
 | purchase-service     | NestJS 11, Prisma 7  | PostgreSQL | 3003       | Achats en lots, répartition du coût entre les exemplaires, capital immobilisé                  |
 | sales-service        | NestJS 11, Prisma 7  | PostgreSQL | 3004       | Ventes, répartition du prix et des frais, marge sur le coût d'achat                            |
 | mail-service         | Python 3.14, FastAPI | —          | 3007       | Consumer RabbitMQ : envoie les e-mails (confirmation de compte, invitation) par SMTP           |
-| notification-service | NestJS 11, Prisma 7  | PostgreSQL | 3005       | Notifications de l'app (stock inactif), lues ou non par chaque membre                          |
+| notification-service | NestJS 11, Prisma 7  | PostgreSQL | 3005       | Notifications de l'app (stock inactif, hausse de prix), lues ou non par chaque membre          |
 | scheduler            | NestJS 11            | —          | —          | Publie les tâches planifiées dans RabbitMQ (`catalog.sync`, `alerts.check`), sans API          |
 
 Chaque dossier racine est un projet indépendant : son `package.json` (ou
@@ -155,12 +155,13 @@ service en variable d'environnement.
 
 Quand l'appelant n'attend pas le résultat. Une file durable par consumer :
 
-| Événement       | Publié par | File (consumer)        | Pour                                           |
-| --------------- | ---------- | ---------------------- | ---------------------------------------------- |
-| `mail.send`     | identity   | `mail-service`         | envoyer un e-mail                              |
-| `catalog.sync`  | scheduler  | `inventory-service`    | synchroniser le catalogue, toutes les heures   |
-| `alerts.check`  | scheduler  | `inventory-service`    | chercher le stock inactif, chaque matin        |
-| `stock.dormant` | inventory  | `notification-service` | notifier une organisation de son stock inactif |
+| Événement       | Publié par | File (consumer)        | Pour                                                           |
+| --------------- | ---------- | ---------------------- | -------------------------------------------------------------- |
+| `mail.send`     | identity   | `mail-service`         | envoyer un e-mail                                              |
+| `catalog.sync`  | scheduler  | `inventory-service`    | synchroniser le catalogue, toutes les heures                   |
+| `alerts.check`  | scheduler  | `inventory-service`    | chercher le stock inactif et les hausses de prix, chaque matin |
+| `stock.dormant` | inventory  | `notification-service` | notifier une organisation de son stock inactif                 |
+| `price.rising`  | inventory  | `notification-service` | notifier une organisation d'une hausse de prix                 |
 
 identity publie `mail.send` sans attendre, et mail-service le consomme :
 
@@ -218,6 +219,13 @@ Une notification appartient à l'organisation : chaque membre la voit, et un
 membre retiré ne la voit plus. Ouvrir la cloche marque tout comme lu
 (`ReadCursor.readUntil`, un par utilisateur).
 
+Le même `alerts.check` cherche les hausses de prix : un produit au stock dont
+le Price Trend dépasse sa moyenne Cardmarket sur 30 jours d'au moins 20 % et
+2 €. Les moyennes viennent de Cardmarket, sans attendre que l'historique des
+prix se remplisse. Un même produit n'est signalé qu'une fois par semaine à une
+organisation (`PriceAlert`), et `price.rising` suit le même chemin que
+`stock.dormant`.
+
 ## Cohérence entre services
 
 Chaque service a sa base : un achat ou une vente touche deux bases sans
@@ -271,13 +279,13 @@ remet, sauf ceux dont l'achat a été supprimé entre-temps.
 
 ## Données
 
-| Base            | Contenu                                                                               |
-| --------------- | ------------------------------------------------------------------------------------- |
-| identity-db     | `User`, `Session`, `EmailConfirmation`, `Organization`, membres, groupes, invitations |
-| inventory-db    | `Product`, `CardmarketProduct`, `PriceSnapshot`, `InventoryItem`, `CatalogReport`     |
-| purchase-db     | `Purchase`, `PurchaseLine`                                                            |
-| sales-db        | `Sale`, `SaleLine`                                                                    |
-| notification-db | `Notification`, `ReadCursor`                                                          |
+| Base            | Contenu                                                                                         |
+| --------------- | ----------------------------------------------------------------------------------------------- |
+| identity-db     | `User`, `Session`, `EmailConfirmation`, `Organization`, membres, groupes, invitations           |
+| inventory-db    | `Product`, `CardmarketProduct`, `PriceSnapshot`, `InventoryItem`, `CatalogReport`, `PriceAlert` |
+| purchase-db     | `Purchase`, `PurchaseLine`                                                                      |
+| sales-db        | `Sale`, `SaleLine`                                                                              |
+| notification-db | `Notification`, `ReadCursor`                                                                    |
 
 Une ligne d'achat ou de vente copie le produit et l'état de son exemplaire :
 elle reste lisible quand l'exemplaire quitte le stock, sans appel à inventory.

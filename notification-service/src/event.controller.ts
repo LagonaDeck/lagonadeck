@@ -17,22 +17,35 @@ export class EventController {
   constructor(private readonly notificationService: NotificationService) {}
 
   @EventPattern('stock.dormant')
-  async stockDormant(
+  stockDormant(
     @Payload() event: OrganizationEvent,
     @Ctx() context: RmqContext,
+  ): Promise<void> {
+    return this.save(NotificationType.STOCK_DORMANT, event, context);
+  }
+
+  @EventPattern('price.rising')
+  priceRising(
+    @Payload() event: OrganizationEvent,
+    @Ctx() context: RmqContext,
+  ): Promise<void> {
+    return this.save(NotificationType.PRICE_RISING, event, context);
+  }
+
+  private async save(
+    type: NotificationType,
+    event: OrganizationEvent,
+    context: RmqContext,
   ): Promise<void> {
     const channel = context.getChannelRef() as Channel;
     const message = context.getMessage() as Message;
     try {
-      await this.notificationService.create(
-        NotificationType.STOCK_DORMANT,
-        event,
-      );
+      await this.notificationService.create(type, event);
       channel.ack(message);
     } catch (error) {
       // Base indisponible : l'événement revient plus tard au lieu d'être perdu.
       this.logger.error(
-        `stock.dormant non enregistré, remis en file dans 5 s : ${String(error)}`,
+        `${type} non enregistré, remis en file dans 5 s : ${String(error)}`,
       );
       setTimeout(() => channel.nack(message, false, true), RETRY_DELAY_MS);
     }

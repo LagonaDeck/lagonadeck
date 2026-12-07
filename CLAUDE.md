@@ -268,7 +268,11 @@ mail-service, ruff puis pytest via uv.
   - stock inactif (`alerts.check`, `AlertService` d'inventory) : un exemplaire
     au stock depuis plus de 90 jours entiers, comme le widget « Stock
     dormant », est marqué (`InventoryItem.dormantAlertedAt`) et signalé une
-    seule fois, en une requête ; un `stock.dormant` par organisation.
+    seule fois, en une requête ; un `stock.dormant` par organisation ;
+  - hausse de prix (même `alerts.check`) : un produit au stock dont le Price
+    Trend dépasse l'`avg30` Cardmarket d'au moins 20 % et 2 €, signalé une
+    fois par semaine au plus à une organisation (`PriceAlert`, upsert en une
+    requête) ; un `price.rising` par organisation, 3 produits nommés au plus.
 - **mail** :
   - les liens des e-mails sont construits par mail-service à partir de
     `APP_URL`, jamais reçus de l'appelant ; les valeurs saisies par les

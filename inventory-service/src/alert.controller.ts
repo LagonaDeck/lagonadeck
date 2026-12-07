@@ -9,10 +9,11 @@ export class AlertController {
   constructor(private readonly alertService: AlertService) {}
 
   // Sans ack en cas d'échec : RabbitMQ redonne l'événement quand la connexion
-  // de l'instance se ferme, et un exemplaire déjà signalé ne l'est plus.
+  // de l'instance se ferme, et ce qui est déjà signalé ne l'est pas deux fois.
   @EventPattern('alerts.check')
   async check(@Ctx() context: RmqContext): Promise<void> {
     await this.alertService.checkDormantStock();
+    await this.alertService.checkRisingPrices();
     const channel = context.getChannelRef() as Channel;
     channel.ack(context.getMessage() as Message);
   }

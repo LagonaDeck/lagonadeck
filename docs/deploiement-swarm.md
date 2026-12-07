@@ -122,7 +122,7 @@ flowchart LR
 
   identity -->|"mail.send"| rabbitmq --> mail --> mailpit
   scheduler -->|"catalog.sync, alerts.check"| rabbitmq --> inventory
-  inventory -->|"stock.dormant"| rabbitmq --> notification
+  inventory -->|"stock.dormant, price.rising"| rabbitmq --> notification
 ```
 
 L'autoscaler n'apparaît pas sur le schéma : il ne reçoit aucune requête, il

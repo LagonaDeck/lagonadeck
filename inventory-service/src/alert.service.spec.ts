@@ -35,6 +35,22 @@ describe('AlertService', () => {
     });
   });
 
+  it('publie un price.rising par organisation qui a un produit en hausse', async () => {
+    const products = [{ name: 'Lugia-ex', trend: 9.82, avg30: 6.55 }];
+    prisma.$queryRaw.mockResolvedValue([
+      { organizationId: 'org-a', count: 1, products },
+    ]);
+
+    await service.checkRisingPrices();
+
+    expect(emit).toHaveBeenCalledWith('price.rising', {
+      eventId: expect.any(String) as string,
+      organizationId: 'org-a',
+      count: 1,
+      products,
+    });
+  });
+
   it('ne publie rien quand aucun exemplaire ne passe le cap', async () => {
     prisma.$queryRaw.mockResolvedValue([]);
 

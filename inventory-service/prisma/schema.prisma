@@ -199,3 +199,13 @@ model SyncedFile {
   etag     String
   syncedAt DateTime
 }
+
+// Dernière alerte de hausse de prix d'un produit pour une organisation : une
+// par semaine au plus.
+model PriceAlert {
+  organizationId String   @db.Uuid
+  productId      String   @db.Uuid
+  alertedAt      DateTime
+
+  @@id([organizationId, productId])
+}

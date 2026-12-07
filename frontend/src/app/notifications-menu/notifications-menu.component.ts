@@ -5,6 +5,7 @@ import { LucideBell } from '@lucide/angular';
 import { ReceivedInvitation } from '../models/invitation';
 import {
   AppNotification,
+  NOTIFICATION_LINKS,
   NOTIFICATION_TITLES,
   notificationText,
 } from '../models/notification';
@@ -83,11 +84,13 @@ export class NotificationsMenuComponent {
     );
   }
 
-  // Le stock inactif se lit dans le widget « Stock dormant » du tableau de bord.
-  open({ organizationId }: AppNotification, menu: HTMLDetailsElement): void {
+  open(
+    { organizationId, type }: AppNotification,
+    menu: HTMLDetailsElement,
+  ): void {
     menu.open = false;
     this.organizations.select(organizationId);
-    void this.router.navigate(['/app']);
+    void this.router.navigateByUrl(NOTIFICATION_LINKS[type]);
   }
 
   accept({ organizationId }: ReceivedInvitation): void {

@@ -30,6 +30,18 @@ describe('EventController', () => {
     expect(channel.ack).toHaveBeenCalledWith(message);
   });
 
+  it('enregistre price.rising comme une hausse de prix', async () => {
+    const create = jest.fn().mockResolvedValue(undefined);
+
+    await new EventController({ create } as never).priceRising(
+      event,
+      context as never,
+    );
+
+    expect(create).toHaveBeenCalledWith('PRICE_RISING', event);
+    expect(channel.ack).toHaveBeenCalledWith(message);
+  });
+
   it("remet l'événement en file 5 s après un échec d'écriture", async () => {
     jest.useFakeTimers();
     const create = jest.fn().mockRejectedValue(new Error('base indisponible'));

@@ -14,7 +14,7 @@ export class NotificationDto {
   @ApiProperty({
     type: Object,
     description:
-      'Détail selon le type. STOCK_DORMANT : `count` exemplaires, `products` (3 noms au plus).',
+      'Détail selon le type. STOCK_DORMANT : `count` exemplaires, `products` (3 noms au plus). PRICE_RISING : `count` produits, `products` (3 au plus : `name`, `trend`, `avg30`).',
   })
   data!: unknown;
 
