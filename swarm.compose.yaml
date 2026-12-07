@@ -1,23 +1,10 @@
-# Stack Docker Swarm de démo, sur une seule machine : `make docker-swarm-deploy`.
-# `build` sert à `docker compose build` ; `docker stack deploy` l'ignore.
-#
-# Le healthcheck garde une task hors du load balancing tant que Node n'écoute
-# pas, et un redéploiement attend qu'elle soit prête pour arrêter l'ancienne.
-#
-# Docker Desktop groupe les conteneurs par le label com.docker.compose.project :
-# un groupe par service, avec sa base.
-
 x-autoscaled: &autoscaled
   replicas: 1
-  # La nouvelle task démarre avant l'arrêt de l'ancienne : pas de coupure au redéploiement.
   update_config: { order: start-first }
-  # Lu par l'autoscaler, qui ajoute des replicas selon le CPU.
-  labels: { autoscale.max: '4' }
+  labels: { autoscale.max: '4' } # Nombre max d'instances
 
 x-postgres-master: &postgres-master
   image: postgres:17-alpine
-  # wal_keep_size : une replica qui vient d'être copiée doit encore lire le WAL
-  # écrit pendant sa copie, que les copies simultanées d'un scale font recycler.
   command: postgres -c hba_file=/etc/postgresql/pg_hba.conf -c wal_keep_size=256MB
   configs: [{ source: postgres-hba, target: /etc/postgresql/pg_hba.conf }]
   environment:
@@ -25,9 +12,6 @@ x-postgres-master: &postgres-master
     POSTGRES_PASSWORD: lagonadeck
     POSTGRES_DB: app
 
-# Copie son master (MASTER_HOST) au démarrage puis le suit en streaming
-# replication, en lecture seule. L'autoscaler lui donne autant d'instances que
-# le service qui la lit (label autoscale.follow).
 x-postgres-replica: &postgres-replica
   image: postgres:17-alpine
   user: postgres
@@ -38,7 +22,6 @@ x-postgres-replica: &postgres-replica
       until rm -rf /tmp/pgdata && pg_basebackup -h "$$MASTER_HOST" -U lagonadeck -D /tmp/pgdata -R -X stream
       do sleep 1; done
       exec postgres -D /tmp/pgdata
-  # Une task pas encore prête ne reçoit pas de connexions.
   healthcheck:
     test: pg_isready -U lagonadeck -d app
     interval: 2s
@@ -64,7 +47,7 @@ services:
       PURCHASE_SERVICE_URL: http://purchase-service:3003
       SALES_SERVICE_URL: http://sales-service:3004
       NOTIFICATION_SERVICE_URL: http://notification-service:3005
-    deploy: *autoscaled
+    deploy: *autoscaled # << Fait reférence ici
 
   identity-service:
     image: lagonadeck/identity-service:${TAG:-latest}
@@ -72,8 +55,6 @@ services:
     labels: { com.docker.compose.project: lagonadeck-identity }
     hostname: 'identity-service-{{.Task.Slot}}'
     healthcheck: { test: nc -z localhost 3001, interval: 2s, start_period: 60s }
-    # La base peut redémarrer en même temps que le service : la migration attend
-    # qu'elle réponde, au lieu d'arrêter la task et de bloquer le déploiement.
     command: &migrate-then-start sh -c 'until npx prisma migrate deploy; do sleep 2; done; exec node dist/main.js'
     environment:
       INTERNAL_TOKEN: lagonadeck-dev-internal-token
@@ -83,7 +64,7 @@ services:
     deploy: *autoscaled
 
   identity-db:
-    <<: *postgres-master
+    <<: *postgres-master # << Fait appel à la config de master et replica
     labels: { com.docker.compose.project: lagonadeck-identity }
     volumes: ['identity-db:/var/lib/postgresql/data']
 
@@ -180,8 +161,6 @@ services:
       labels: { autoscale.follow: sales-service }
       update_config: { order: start-first }
 
-  # Sans replica : une notification tout juste lue ne doit pas réapparaître
-  # non lue.
   notification-service:
     image: lagonadeck/notification-service:${TAG:-latest}
     build: { context: notification-service, target: prod }
@@ -228,7 +207,6 @@ services:
       RABBITMQ_DEFAULT_PASS: lagonadeck
     volumes: ['rabbitmq:/var/lib/rabbitmq']
 
-  # Une seule task : deux schedulers publieraient chaque événement deux fois.
   scheduler:
     image: lagonadeck/scheduler:${TAG:-latest}
     build: { context: scheduler, target: prod }
@@ -240,12 +218,9 @@ services:
     image: lagonadeck/autoscaler:${TAG:-latest}
     build: { context: autoscaler }
     labels: { com.docker.compose.project: lagonadeck-autoscaler }
-    # ponytail: le socket donne tout le contrôle de Docker à ce conteneur ; démo
-    # locale seulement, un autoscaler externe au cluster sur un vrai serveur.
     volumes: ['/var/run/docker.sock:/var/run/docker.sock']
 
 configs:
-  # Une config Swarm ne se modifie pas : la renommer si le fichier change.
   postgres-hba: { file: ./swarm/pg_hba.conf }
 
 volumes:
