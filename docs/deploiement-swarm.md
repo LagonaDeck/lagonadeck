@@ -121,6 +121,7 @@ flowchart LR
   notification --> notificationDb
 
   identity -->|"mail.send"| rabbitmq --> mail --> mailpit
+  notification -->|"mail.send"| rabbitmq
   scheduler -->|"catalog.sync, alerts.check"| rabbitmq --> inventory
   inventory -->|"stock.dormant, price.rising"| rabbitmq --> notification
 ```

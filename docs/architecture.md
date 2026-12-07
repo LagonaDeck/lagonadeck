@@ -50,6 +50,7 @@ flowchart TB
     rabbitmq[["RabbitMQ"]] --> mail["mail-service<br/>Python + FastAPI"] --> smtp["SMTP<br/>Mailpit en local"]
   end
   identity -.->|"mail.send"| rabbitmq
+  notification -.->|"mail.send"| rabbitmq
   scheduler["scheduler<br/>tâches planifiées"] -.->|"catalog.sync<br/>alerts.check"| rabbitmq
   rabbitmq -.-> inventory
   inventory -.->|"stock.dormant<br/>price.rising"| rabbitmq
@@ -84,7 +85,7 @@ flowchart LR
 | inventory-service    | NestJS 11, Prisma 7  | PostgreSQL | 3002       | Catalogue Pokémon global (TCGdex, prix Cardmarket, historique) et stock de chaque organisation |
 | purchase-service     | NestJS 11, Prisma 7  | PostgreSQL | 3003       | Achats en lots, répartition du coût entre les exemplaires, capital immobilisé                  |
 | sales-service        | NestJS 11, Prisma 7  | PostgreSQL | 3004       | Ventes, répartition du prix et des frais, marge sur le coût d'achat                            |
-| mail-service         | Python 3.14, FastAPI | —          | 3007       | Consumer RabbitMQ : envoie les e-mails (confirmation de compte, invitation) par SMTP           |
+| mail-service         | Python 3.14, FastAPI | —          | 3007       | Consumer RabbitMQ : envoie les e-mails (confirmation de compte, invitation, alertes) par SMTP  |
 | notification-service | NestJS 11, Prisma 7  | PostgreSQL | 3005       | Notifications de l'app (stock inactif, hausse de prix), lues ou non par chaque membre          |
 | scheduler            | NestJS 11            | —          | —          | Publie les tâches planifiées dans RabbitMQ (`catalog.sync`, `alerts.check`), sans API          |
 
@@ -150,18 +151,19 @@ service en variable d'environnement.
 | sales-service        | inventory-service | lire, sortir et remettre les exemplaires vendus                |
 | sales-service        | purchase-service  | coût d'achat des exemplaires vendus                            |
 | notification-service | identity-service  | organisations de l'utilisateur, dont il voit les notifications |
+| notification-service | identity-service  | adresse des membres à prévenir d'une alerte (`/api/internal`)  |
 
 ### Appels asynchrones (RabbitMQ)
 
 Quand l'appelant n'attend pas le résultat. Une file durable par consumer :
 
-| Événement       | Publié par | File (consumer)        | Pour                                                           |
-| --------------- | ---------- | ---------------------- | -------------------------------------------------------------- |
-| `mail.send`     | identity   | `mail-service`         | envoyer un e-mail                                              |
-| `catalog.sync`  | scheduler  | `inventory-service`    | synchroniser le catalogue, toutes les heures                   |
-| `alerts.check`  | scheduler  | `inventory-service`    | chercher le stock inactif et les hausses de prix, chaque matin |
-| `stock.dormant` | inventory  | `notification-service` | notifier une organisation de son stock inactif                 |
-| `price.rising`  | inventory  | `notification-service` | notifier une organisation d'une hausse de prix                 |
+| Événement       | Publié par             | File (consumer)        | Pour                                                           |
+| --------------- | ---------------------- | ---------------------- | -------------------------------------------------------------- |
+| `mail.send`     | identity, notification | `mail-service`         | envoyer un e-mail                                              |
+| `catalog.sync`  | scheduler              | `inventory-service`    | synchroniser le catalogue, toutes les heures                   |
+| `alerts.check`  | scheduler              | `inventory-service`    | chercher le stock inactif et les hausses de prix, chaque matin |
+| `stock.dormant` | inventory              | `notification-service` | notifier une organisation de son stock inactif                 |
+| `price.rising`  | inventory              | `notification-service` | notifier une organisation d'une hausse de prix                 |
 
 identity publie `mail.send` sans attendre, et mail-service le consomme :
 
@@ -200,6 +202,7 @@ sequenceDiagram
   participant V as inventory-service
   participant Q as RabbitMQ
   participant N as notification-service
+  participant I as identity-service
   participant B as Navigateur
 
   T->>Q: alerts.check (chaque matin, et au démarrage)
@@ -207,10 +210,12 @@ sequenceDiagram
   V->>V: marque les exemplaires qui passent 90 jours au stock,<br/>en une requête : chacun n'est signalé qu'une fois
   V->>Q: stock.dormant { eventId, organizationId, count, products }
   Q->>N: message
+  N->>I: GET /api/internal/organizations/:id (nom, adresse des membres)
   N->>N: une notification par organisation (eventId unique : pas de doublon)
-  alt base indisponible
+  alt identity ou base indisponible
     N->>Q: remis en file après 5 s
   end
+  N->>Q: mail.send à chaque membre, si la notification est nouvelle
   B->>N: GET /api/notifications (toutes les minutes, via la gateway)
   N-->>B: notifications de ses organisations, lues ou non
 ```

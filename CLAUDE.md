@@ -49,7 +49,8 @@ Docker Compose. mail-service : Python 3.14, FastAPI, uv, pytest, ruff.
   `notification-service`.
 - `mail-service/` : Python + FastAPI, sans base ni route, consumer RabbitMQ
   (aio-pika) de la file `mail-service` : chaque événement `mail.send` envoie un
-  template (`account-confirmation`, `workspace-invitation`) par SMTP ; Mailpit
+  template (`account-confirmation`, `workspace-invitation`, `stock-dormant`,
+  `price-rising`) par SMTP ; Mailpit
   en dev.
 - `scheduler/` : NestJS sans base ni API (`createApplicationContext`,
   `@nestjs/schedule`), une seule instance : publie les tâches planifiées dans
@@ -141,7 +142,10 @@ mail-service, ruff puis pytest via uv.
     n'y est pas encore ; les autres lectures restent sur le master ;
   - tout accès à une organisation passe par `OrganizationAccessService`
     (`getPermissions`, `requirePermission`) au début de la méthode de service :
-    404 pour un non-membre, 403 sans la permission ;
+    404 pour un non-membre, 403 sans la permission ; seule exception,
+    `/api/internal/organizations/:id` (nom et adresse des membres), sans
+    utilisateur, pour les autres services : la gateway ne relaie pas
+    `/api/internal` ;
   - permissions = enum Prisma `Permission`, union des groupes du membre ; le
     groupe Owner les a toutes sans les stocker et n'est modifiable par aucune
     route (un seul propriétaire par organisation) ;
@@ -272,12 +276,17 @@ mail-service, ruff puis pytest via uv.
   - hausse de prix (même `alerts.check`) : un produit au stock dont le Price
     Trend dépasse l'`avg30` Cardmarket d'au moins 20 % et 2 €, signalé une
     fois par semaine au plus à une organisation (`PriceAlert`, upsert en une
-    requête) ; un `price.rising` par organisation, 3 produits nommés au plus.
+    requête) ; un `price.rising` par organisation, 3 produits nommés au plus ;
+  - e-mail de chaque alerte à chaque membre de l'organisation (`MailService`,
+    `mail.send` sans attendre), adresses lues par la route interne d'identity
+    avant d'enregistrer la notification : identity injoignable, l'événement
+    revient avec ses e-mails ; un événement redonné n'envoie rien de plus.
 - **mail** :
   - les liens des e-mails sont construits par mail-service à partir de
     `APP_URL`, jamais reçus de l'appelant ; les valeurs saisies par les
     utilisateurs sont échappées dans le HTML ;
-  - identity publie `{ eventId, mail }` sans attendre (`MailService`, `ClientRMQ`) :
+  - identity et notification publient `{ eventId, mail }` sans attendre
+    (`MailService`, `ClientRMQ`) :
     un échec est journalisé et n'annule pas l'action ;
   - mail-service traite un message à la fois et l'ack après l'envoi ; un message
     invalide, impossible à construire ou refusé par le SMTP (5xx) est rejeté,
@@ -291,8 +300,8 @@ mail-service, ruff puis pytest via uv.
     lien expire.
 - **Communication inter-services** (inventory, purchase, sales et
   notification → identity, purchase et sales → inventory, sales → purchase, en
-  synchrone ; identity → mail-service, scheduler → inventory et inventory →
-  notification en asynchrone ; le reste est cible) :
+  synchrone ; identity et notification → mail-service, scheduler → inventory
+  et inventory → notification en asynchrone ; le reste est cible) :
   - synchrone : `fetch` avec `signal: AbortSignal.timeout(5000)` et une URL en
     variable d'env `SERVICE_X_URL` ;
   - asynchrone : RabbitMQ via `@nestjs/microservices`, une file durable par

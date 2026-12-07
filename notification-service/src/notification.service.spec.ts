@@ -13,29 +13,43 @@ describe('NotificationService', () => {
     };
     readCursor: { findUnique: jest.Mock; upsert: jest.Mock };
   };
-  let identity: { organizationIds: jest.Mock };
+  let identity: { organizationIds: jest.Mock; organization: jest.Mock };
+  let mail: { send: jest.Mock };
   let service: NotificationService;
 
   beforeEach(() => {
     prisma = {
       notification: {
-        createMany: jest.fn(),
+        createMany: jest.fn().mockResolvedValue({ count: 1 }),
         findMany: jest.fn().mockResolvedValue([]),
         count: jest.fn().mockResolvedValue(0),
       },
       readCursor: { findUnique: jest.fn(), upsert: jest.fn() },
     };
-    identity = { organizationIds: jest.fn().mockResolvedValue([ORGANIZATION]) };
-    service = new NotificationService(prisma as never, identity);
+    identity = {
+      organizationIds: jest.fn().mockResolvedValue([ORGANIZATION]),
+      organization: jest.fn().mockResolvedValue({
+        name: 'Boutique de Jane',
+        members: [
+          { username: 'Jane', email: 'jane@example.com' },
+          { username: 'John', email: 'john@example.com' },
+        ],
+      }),
+    };
+    mail = { send: jest.fn() };
+    service = new NotificationService(prisma as never, identity, mail as never);
   });
 
-  it("ne crée pas de doublon quand RabbitMQ redonne l'événement", async () => {
-    await service.create('STOCK_DORMANT', {
+  const createDormant = () =>
+    service.create('STOCK_DORMANT', {
       eventId: EVENT,
       organizationId: ORGANIZATION,
       count: 2,
       products: ['Pingoléon FB'],
     });
+
+  it("ne crée pas de doublon quand RabbitMQ redonne l'événement", async () => {
+    await createDormant();
 
     expect(prisma.notification.createMany).toHaveBeenCalledWith({
       data: [
@@ -48,6 +62,49 @@ describe('NotificationService', () => {
       ],
       skipDuplicates: true,
     });
+  });
+
+  it('prévient chaque membre par e-mail', async () => {
+    await createDormant();
+
+    expect(mail.send.mock.calls).toEqual([
+      [
+        {
+          template: 'stock-dormant',
+          to: 'jane@example.com',
+          username: 'Jane',
+          organizationName: 'Boutique de Jane',
+          count: 2,
+          products: ['Pingoléon FB'],
+        },
+      ],
+      [expect.objectContaining({ to: 'john@example.com', username: 'John' })],
+    ]);
+  });
+
+  it("n'envoie pas de deuxième e-mail pour un événement redonné", async () => {
+    prisma.notification.createMany.mockResolvedValue({ count: 0 });
+
+    await createDormant();
+
+    expect(mail.send).not.toHaveBeenCalled();
+  });
+
+  it("n'enregistre rien sans réponse d'identity : l'événement sera redonné", async () => {
+    identity.organization.mockRejectedValue(new Error('identity injoignable'));
+
+    await expect(createDormant()).rejects.toThrow('identity injoignable');
+    expect(prisma.notification.createMany).not.toHaveBeenCalled();
+    expect(mail.send).not.toHaveBeenCalled();
+  });
+
+  it("ignore l'alerte d'une organisation supprimée depuis", async () => {
+    identity.organization.mockResolvedValue(null);
+
+    await createDormant();
+
+    expect(prisma.notification.createMany).not.toHaveBeenCalled();
+    expect(mail.send).not.toHaveBeenCalled();
   });
 
   it("ne montre que les notifications des organisations de l'utilisateur", async () => {

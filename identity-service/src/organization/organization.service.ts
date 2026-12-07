@@ -10,6 +10,7 @@ import {
   MemberDto,
   MyOrganizationDto,
   OrganizationDto,
+  OrganizationMembersDto,
 } from './models/dtos/organization.dto';
 import { OrganizationAccessService } from './organization-access.service';
 import { assertCanJoinOrganization } from './utils/membership.util';
@@ -159,6 +160,26 @@ export class OrganizationService {
         name: group.name,
       })),
     }));
+  }
+
+  // Sans utilisateur ni permission : réservé aux autres services.
+  async getMemberAddresses(
+    organizationId: string,
+  ): Promise<OrganizationMembersDto> {
+    const organization = await this.prisma.organization.findUnique({
+      where: { id: organizationId },
+      select: {
+        name: true,
+        members: {
+          select: { user: { select: { username: true, email: true } } },
+        },
+      },
+    });
+    if (!organization) throw new NotFoundException('Organisation introuvable');
+    return {
+      name: organization.name,
+      members: organization.members.map(({ user }) => user),
+    };
   }
 
   async removeMember(

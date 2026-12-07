@@ -61,6 +61,22 @@ export class MemberDto {
   groups!: MemberGroupDto[];
 }
 
+export class MemberAddressDto {
+  @ApiProperty()
+  username!: string;
+
+  @ApiProperty()
+  email!: string;
+}
+
+export class OrganizationMembersDto {
+  @ApiProperty()
+  name!: string;
+
+  @ApiProperty({ type: [MemberAddressDto] })
+  members!: MemberAddressDto[];
+}
+
 export class PermissionsDto {
   @ApiProperty({ enum: Permission, isArray: true })
   permissions!: Permission[];

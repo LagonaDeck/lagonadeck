@@ -13,6 +13,9 @@ TEMPLATES = Path(__file__).parent / "templates"
 
 # Ces textes vont dans le sujet : un retour à la ligne y ajouterait un en-tête.
 SingleLine = Annotated[str, Field(min_length=1, pattern=r"^[^\x00-\x1f\x7f]+$")]
+ProductName = Annotated[str, Field(min_length=1, max_length=200)]
+
+DORMANT_DAYS = 90
 
 
 @dataclass(frozen=True)
@@ -77,8 +80,71 @@ class WorkspaceInvitation(MailRequest):
         )
 
 
+# `count` exemplaires (stock inactif) ou produits (hausse), dont 3 au plus sont
+# nommés : le même texte que la cloche de l'app.
+class Alert(MailRequest):
+    username: Annotated[SingleLine, Field(max_length=30)]
+    organization_name: Annotated[SingleLine, Field(max_length=100)]
+    count: int = Field(ge=1)
+
+    def alert(self, title: str, detail: str, names: list[str], link: str) -> Content:
+        products = f"{self.count} produit{'s' if self.count > 1 else ''}"
+        listed = ", ".join(names) + ("…" if self.count > len(names) else "")
+        return render(
+            "alert",
+            f"{title} sur {self.organization_name}",
+            {
+                "title": title,
+                "username": self.username,
+                "organization": self.organization_name,
+                "summary": f"{products} {detail} : {listed}",
+                "link": link,
+            },
+        )
+
+
+class StockDormant(Alert):
+    template: Literal["stock-dormant"]
+    products: list[ProductName] = Field(min_length=1, max_length=3)
+
+    def content(self, app_url: str) -> Content:
+        # Le widget « Stock dormant » du tableau de bord les liste.
+        return self.alert(
+            "Stock inactif",
+            f"en stock depuis plus de {DORMANT_DAYS} jours",
+            self.products,
+            f"{app_url}/app",
+        )
+
+
+class RisingPrice(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: ProductName
+    trend: float = Field(gt=0)
+    avg30: float = Field(gt=0)
+
+    def __str__(self) -> str:
+        rise = round((self.trend / self.avg30 - 1) * 100)
+        return f"{self.name} {self.trend:.2f} € (+{rise} %)"
+
+
+class PriceRising(Alert):
+    template: Literal["price-rising"]
+    products: list[RisingPrice] = Field(min_length=1, max_length=3)
+
+    def content(self, app_url: str) -> Content:
+        return self.alert(
+            "Hausse de prix",
+            "au-dessus de leur moyenne sur 30 jours",
+            [str(product) for product in self.products],
+            f"{app_url}/app/inventory",
+        )
+
+
 Mail = Annotated[
-    AccountConfirmation | WorkspaceInvitation, Field(discriminator="template")
+    AccountConfirmation | WorkspaceInvitation | StockDormant | PriceRising,
+    Field(discriminator="template"),
 ]
 
 

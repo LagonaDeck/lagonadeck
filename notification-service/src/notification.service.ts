@@ -2,9 +2,15 @@ import { Inject, Injectable } from '@nestjs/common';
 import { Prisma, PrismaClient } from './generated/prisma/client';
 import { NotificationType } from './generated/prisma/enums';
 import { IdentityService } from './identity.service';
+import { AlertMail, MailService } from './mail.service';
 import { NotificationsDto } from './notification.dto';
 
 const LATEST = 20;
+
+const MAIL_TEMPLATES: Record<NotificationType, AlertMail['template']> = {
+  STOCK_DORMANT: 'stock-dormant',
+  PRICE_RISING: 'price-rising',
+};
 
 export type OrganizationEvent = { eventId: string; organizationId: string } & {
   [key: string]: Prisma.InputJsonValue;
@@ -15,17 +21,34 @@ export class NotificationService {
   constructor(
     @Inject(PrismaClient) private readonly prisma: PrismaClient,
     private readonly identity: IdentityService,
+    private readonly mail: MailService,
   ) {}
 
-  // Un événement redonné par RabbitMQ (même eventId) ne crée pas de doublon.
+  // Un événement redonné par RabbitMQ (même eventId) ne crée pas de doublon,
+  // ni de deuxième e-mail.
   async create(
     type: NotificationType,
     { eventId, organizationId, ...data }: OrganizationEvent,
   ): Promise<void> {
-    await this.prisma.notification.createMany({
+    // Avant d'enregistrer : si identity ne répond pas, l'événement revient
+    // plus tard, e-mails compris.
+    const organization = await this.identity.organization(organizationId);
+    if (!organization) return;
+    const { count } = await this.prisma.notification.createMany({
       data: [{ eventId, organizationId, type, data }],
       skipDuplicates: true,
     });
+    if (count === 0) return;
+    for (const { username, email } of organization.members) {
+      this.mail.send({
+        template: MAIL_TEMPLATES[type],
+        to: email,
+        username,
+        organizationName: organization.name,
+        count: data.count,
+        products: data.products,
+      });
+    }
   }
 
   async list(userId: string): Promise<NotificationsDto> {

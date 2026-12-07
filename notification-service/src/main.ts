@@ -7,6 +7,7 @@ import { EventController } from './event.controller';
 import { PrismaClient } from './generated/prisma/client';
 import { IdentityService } from './identity.service';
 import { InternalGuard } from './internal.guard';
+import { MailService } from './mail.service';
 import { NotificationController } from './notification.controller';
 import { NotificationService } from './notification.service';
 
@@ -16,6 +17,7 @@ import { NotificationService } from './notification.service';
   controllers: [NotificationController, EventController],
   providers: [
     IdentityService,
+    MailService,
     NotificationService,
     {
       provide: PrismaClient,

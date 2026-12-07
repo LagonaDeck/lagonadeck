@@ -1,0 +1,9 @@
+Bonjour $username,
+
+$summary
+
+Pour les voir, ouvrez LagonaDeck :
+
+$link
+
+Vous recevez cet e-mail en tant que membre de l'organisation « $organization ».

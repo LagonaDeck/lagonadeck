@@ -6,6 +6,7 @@ import { PrismaClient } from './generated/prisma/client';
 import { MailService } from './mail/mail.service';
 import { InternalGuard } from './internal.guard';
 import { GroupController } from './organization/group.controller';
+import { InternalController } from './organization/internal.controller';
 import { InvitationController } from './organization/invitation.controller';
 import { InvitationService } from './organization/invitation.service';
 import { GroupService } from './organization/group.service';
@@ -33,6 +34,7 @@ const prismaClient = (connectionString?: string) =>
     InvitationController,
     OrganizationController,
     GroupController,
+    InternalController,
   ],
   providers: [
     UserService,

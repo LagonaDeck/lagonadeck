@@ -25,11 +25,10 @@ Les données du marché peuvent être utilisées afin de comparer le coût d'acq
 - Calcul des marges et des bénéfices
 - Tableau de bord personnalisable : valeur du stock, capital investi et
   immobilisé, bénéfice potentiel, stock dormant
-- Notifications dans l'application : stock inactif depuis plus de 90 jours,
-  produit en forte hausse par rapport à sa moyenne sur 30 jours
+- Notifications dans l'application et par e-mail : stock inactif depuis plus
+  de 90 jours, produit en forte hausse par rapport à sa moyenne sur 30 jours
 
-À venir : ROI et analyse des performances, photos des cartes, e-mails des
-alertes.
+À venir : ROI et analyse des performances, photos des cartes.
 
 ## Architecture
 
@@ -57,7 +56,8 @@ Communication entre services :
 - **Asynchrone** (événements, traitements longs) : RabbitMQ via
   `@nestjs/microservices`, une file durable par consumer, ack manuel après
   traitement, `eventId` (`crypto.randomUUID()`) pour ignorer un doublon.
-  identity envoie ainsi ses e-mails à mail-service (file `mail-service`), le
+  identity et notification-service envoient ainsi leurs e-mails à mail-service
+  (file `mail-service`), le
   scheduler demande la synchro du catalogue et la recherche des alertes (stock
   inactif, hausse de prix) à inventory (file `inventory-service`), qui publie ses alertes à
   notification-service (file `notification-service`).

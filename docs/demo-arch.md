@@ -104,5 +104,6 @@ flowchart TB
   gInventory <-.-|"consomme"| queueInventory
   gInventory -.->|"publie stock.dormant, price.rising"| queueNotification
   gNotification <-.-|"consomme"| queueNotification
+  gNotification -.->|"publie mail.send"| queueMail
   queueMail -.->|"consomme"| mail
 ```
