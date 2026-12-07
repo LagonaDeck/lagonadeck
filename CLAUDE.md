@@ -224,7 +224,7 @@ mail-service, ruff puis pytest via uv.
 - **tableau de bord** (`overview/` du frontend) : widgets à afficher ou
   déplacer, choix gardés sur le compte pour suivre l'utilisateur d'un appareil
   à l'autre (`User.dashboardWidgets`, `me/dashboard-widgets`) ; la période
-  filtre le capital investi (date d'achat) et les cartes acquises (date
+  filtre le capital investi (date d'achat) et les produits acquis (date
   d'entrée au stock) ; les indicateurs de ventes s'ajouteront avec le service
   de ventes.
 - **sales** :

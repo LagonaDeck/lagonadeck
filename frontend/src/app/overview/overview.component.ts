@@ -169,8 +169,8 @@ export class OverviewComponent {
 
   emptyText(id: string): string {
     return id === 'dormantStock'
-      ? `Aucune carte en stock depuis plus de ${DORMANT_DAYS} jours.`
-      : 'Aucune carte acquise sur cette période.';
+      ? `Aucun produit en stock depuis plus de ${DORMANT_DAYS} jours.`
+      : 'Aucun produit acquis sur cette période.';
   }
 
   selectPeriod(event: Event): void {
