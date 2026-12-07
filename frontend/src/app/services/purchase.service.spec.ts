@@ -3,6 +3,7 @@ import {
   HttpTestingController,
   provideHttpClientTesting,
 } from '@angular/common/http/testing';
+import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { CardmarketPrices, Product } from '../models/product';
 import { PurchaseDraftLine } from '../models/purchase';
@@ -155,6 +156,34 @@ describe('PurchaseService', () => {
 
       expect(error?.message).toBe('Aucune organisation sélectionnée.');
       http.verify();
+    });
+  });
+
+  describe('résumés du tableau de bord', () => {
+    const organization = () =>
+      TestBed.inject(OrganizationService).list.set([
+        { id: 'o1', name: 'Test', plan: 'DISCOVERY', groups: [] },
+      ]);
+
+    it('limite le résumé des achats à la période, s’il y en a une', () => {
+      organization();
+      const from = signal<string | undefined>('2026-11-06');
+      TestBed.runInInjectionContext(() => service.summary(from));
+
+      TestBed.tick();
+      http.expectOne('/api/organizations/o1/purchases/summary?from=2026-11-06');
+
+      from.set(undefined);
+      TestBed.tick();
+      http.expectOne('/api/organizations/o1/purchases/summary');
+    });
+
+    it('lit le résumé du stock actuel', () => {
+      organization();
+      TestBed.runInInjectionContext(() => service.stockSummary());
+
+      TestBed.tick();
+      http.expectOne('/api/organizations/o1/purchases/stock-summary');
     });
   });
 });

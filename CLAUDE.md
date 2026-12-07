@@ -22,7 +22,7 @@ Docker Compose. mail-service : Python 3.14, FastAPI, uv, pytest, ruff.
   sombres comme le menu de gauche. Rangement de `src/app/` et rôles des
   components, services et models : `frontend/docs/architecture.md`.
 - `api-gateway/` : NestJS, seul point d'entrée HTTP, sans base. Routes
-  `/api/auth` (signup, confirm-email et confirm-email/resend, login, refresh, me en GET et PATCH, me/password, logout) qui relaient identity et
+  `/api/auth` (signup, confirm-email et confirm-email/resend, login, refresh, me en GET et PATCH, me/password, me/dashboard-widgets en GET et PUT, logout) qui relaient identity et
   gèrent les cookies `session` et `refresh` (HttpOnly). `/api/organizations/**`
   est relayé tel quel à identity, sauf `/api/organizations/:id/inventory/**`
   et `/api/products/**` relayés à inventory, et
@@ -209,7 +209,15 @@ mail-service, ruff puis pytest via uv.
     restes ;
   - supprimer un achat retire ses exemplaires du stock (correction de saisie) ;
   - la fiche d'un exemplaire affiche son coût d'achat
-    (`GET purchases/items/:inventoryItemId`, 404 hors achat).
+    (`GET purchases/items/:inventoryItemId`, 404 hors achat) ;
+  - capital immobilisé et bénéfice potentiel (`GET purchases/stock-summary`)
+    croisent les coûts avec les prix de tout le stock (`GET inventory/prices`).
+- **tableau de bord** (`overview/` du frontend) : widgets à afficher ou
+  déplacer, choix gardés sur le compte pour suivre l'utilisateur d'un appareil
+  à l'autre (`User.dashboardWidgets`, `me/dashboard-widgets`) ; la période
+  filtre le capital investi (date d'achat) et les cartes acquises (date
+  d'entrée au stock) ; les indicateurs de ventes s'ajouteront avec le service
+  de ventes.
 - **mail** :
   - les liens des e-mails sont construits par mail-service à partir de
     `APP_URL`, jamais reçus de l'appelant ; les valeurs saisies par les

@@ -1,6 +1,6 @@
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
-import { CreatePurchaseDto } from './purchase.dto';
+import { CreatePurchaseDto, PurchasesSummaryQueryDto } from './purchase.dto';
 
 const PRODUCT_ID = '6f1c2b8e-3d4a-4f5b-9c6d-7e8f9a0b1c2d';
 
@@ -69,5 +69,18 @@ describe('CreatePurchaseDto', () => {
     expect(
       error.children?.[0].children?.map(({ property }) => property),
     ).toEqual(['quantity', 'unitCost']);
+  });
+});
+
+describe('PurchasesSummaryQueryDto', () => {
+  const fromErrors = async (from: string) =>
+    validate(plainToInstance(PurchasesSummaryQueryDto, { from }));
+
+  it('accepte une date seule', async () => {
+    expect(await fromErrors('2026-10-01')).toHaveLength(0);
+  });
+
+  it('refuse une date-heure, qui changerait de jour une fois en UTC', async () => {
+    expect(await fromErrors('2026-10-01T00:30:00+02:00')).not.toHaveLength(0);
   });
 });

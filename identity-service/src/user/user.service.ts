@@ -16,6 +16,8 @@ import { generateToken, hashToken } from '../session/utils/token.util';
 import {
   ChangePasswordDto,
   CreateUserDto,
+  DashboardWidgetDto,
+  DashboardWidgetsDto,
   UpdateProfileDto,
 } from './models/dtos/user.dto';
 import {
@@ -284,6 +286,28 @@ export class UserService implements OnModuleInit {
       await this.prisma.emailConfirmation.deleteMany({ where: { userId } });
     }
     return user;
+  }
+
+  async dashboardWidgets(userId: string): Promise<DashboardWidgetsDto> {
+    const { dashboardWidgets } = await this.prisma.user.findUniqueOrThrow({
+      where: { id: userId },
+      select: { dashboardWidgets: true },
+    });
+    return {
+      widgets: (dashboardWidgets ?? []) as unknown as DashboardWidgetDto[],
+    };
+  }
+
+  async saveDashboardWidgets(
+    userId: string,
+    { widgets }: DashboardWidgetsDto,
+  ): Promise<void> {
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: {
+        dashboardWidgets: widgets.map(({ id, visible }) => ({ id, visible })),
+      },
+    });
   }
 
   // Les autres sessions sont fermées : un accès volé ne survit pas au changement.

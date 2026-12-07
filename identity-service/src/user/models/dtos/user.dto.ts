@@ -4,8 +4,12 @@ import {
   PartialType,
   PickType,
 } from '@nestjs/swagger';
-import { Transform } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
+  ArrayUnique,
+  IsArray,
+  IsBoolean,
   IsByteLength,
   IsOptional,
   IsUUID,
@@ -15,6 +19,7 @@ import {
   Matches,
   MaxLength,
   MinLength,
+  ValidateNested,
 } from 'class-validator';
 import type { User } from '../../../generated/prisma/client';
 import { StaffPermission } from '../../../generated/prisma/enums';
@@ -104,6 +109,38 @@ export class ConfirmEmailDto {
 export class ResendConfirmationDto extends PickType(CreateUserDto, [
   'email',
 ] as const) {}
+
+// Large au-dessus du nombre de widgets du frontend : la limite borne la taille
+// stockée, elle ne décrit pas le tableau de bord.
+const MAX_DASHBOARD_WIDGETS = 50;
+
+export class DashboardWidgetDto {
+  @ApiProperty({ example: 'stockValue' })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(50)
+  id!: string;
+
+  @ApiProperty()
+  @IsBoolean()
+  visible!: boolean;
+}
+
+export class DashboardWidgetsDto {
+  @ApiProperty({
+    type: [DashboardWidgetDto],
+    description:
+      'Widgets dans l’ordre d’affichage ; vide tant que rien n’est personnalisé.',
+  })
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => DashboardWidgetDto)
+  @ArrayMaxSize(MAX_DASHBOARD_WIDGETS)
+  @ArrayUnique((widget: DashboardWidgetDto) => widget.id, {
+    message: 'Un widget ne peut apparaître qu’une fois',
+  })
+  widgets!: DashboardWidgetDto[];
+}
 
 /** Vue d'un utilisateur lisible par un tiers : ni email, ni hash, ni salt. */
 export class UserPublicDto {

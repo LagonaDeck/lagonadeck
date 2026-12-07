@@ -530,6 +530,30 @@ describe('UserService', () => {
     });
   });
 
+  describe('dashboardWidgets', () => {
+    it("renvoie une liste vide tant que l'utilisateur n'a rien personnalisé", async () => {
+      prisma.user.findUniqueOrThrow.mockResolvedValue({
+        dashboardWidgets: null,
+      });
+
+      expect(await service.dashboardWidgets('user-1')).toEqual({
+        widgets: [],
+      });
+    });
+
+    it('renvoie les widgets enregistrés, dans leur ordre', async () => {
+      const widgets = [
+        { id: 'stockValue', visible: false },
+        { id: 'dormantStock', visible: true },
+      ];
+      prisma.user.findUniqueOrThrow.mockResolvedValue({
+        dashboardWidgets: widgets,
+      });
+
+      expect(await service.dashboardWidgets('user-1')).toEqual({ widgets });
+    });
+  });
+
   describe('changePassword', () => {
     beforeEach(() => {
       prisma.user.findUniqueOrThrow.mockResolvedValue({
