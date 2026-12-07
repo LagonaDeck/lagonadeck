@@ -63,6 +63,7 @@ services:
       INVENTORY_SERVICE_URL: http://inventory-service:3002
       PURCHASE_SERVICE_URL: http://purchase-service:3003
       SALES_SERVICE_URL: http://sales-service:3004
+      NOTIFICATION_SERVICE_URL: http://notification-service:3005
     deploy: *autoscaled
 
   identity-service:
@@ -179,6 +180,27 @@ services:
       labels: { autoscale.follow: sales-service }
       update_config: { order: start-first }
 
+  # Sans replica : une notification tout juste lue ne doit pas réapparaître
+  # non lue.
+  notification-service:
+    image: lagonadeck/notification-service:${TAG:-latest}
+    build: { context: notification-service, target: prod }
+    labels: { com.docker.compose.project: lagonadeck-notification }
+    hostname: 'notification-service-{{.Task.Slot}}'
+    healthcheck: { test: nc -z localhost 3005, interval: 2s, start_period: 60s }
+    command: *migrate-then-start
+    environment:
+      INTERNAL_TOKEN: lagonadeck-dev-internal-token
+      DATABASE_URL: postgresql://lagonadeck:lagonadeck@notification-db:5432/app
+      IDENTITY_SERVICE_URL: http://identity-service:3001
+      RABBITMQ_URL: amqp://lagonadeck:lagonadeck@rabbitmq:5672
+    deploy: *autoscaled
+
+  notification-db:
+    <<: *postgres-master
+    labels: { com.docker.compose.project: lagonadeck-notification }
+    volumes: ['notification-db:/var/lib/postgresql/data']
+
   mail-service:
     image: lagonadeck/mail-service:${TAG:-latest}
     build: { context: mail-service, target: prod }
@@ -228,4 +250,5 @@ volumes:
   inventory-db:
   purchase-db:
   sales-db:
+  notification-db:
   rabbitmq:

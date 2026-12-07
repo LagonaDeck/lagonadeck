@@ -1,0 +1,69 @@
+<details #menu (toggle)="toggled(menu)">
+  <summary class="icon-button" [title]="label()" [attr.aria-label]="label()">
+    <svg lucideBell [size]="20" aria-hidden="true"></svg>
+    @if (count()) {
+      <span class="badge" aria-hidden="true">{{ count() }}</span>
+    }
+  </summary>
+  <div class="menu">
+    @if (error()) {
+      <p class="error" role="alert">{{ error() }}</p>
+    }
+
+    @if (invitationList().length) {
+      <p class="title">Invitations</p>
+      <ul>
+        @for (invitation of invitationList(); track invitation.organizationId) {
+          <li>
+            <span>
+              <strong>{{ invitation.organizationName }}</strong>
+              <span class="hint">Invitation de {{ invitation.invitedBy }}</span>
+            </span>
+            <span class="actions">
+              <button
+                type="button"
+                class="small-button"
+                (click)="accept(invitation)"
+              >
+                Rejoindre
+              </button>
+              <button
+                type="button"
+                class="link-button"
+                (click)="decline(invitation)"
+              >
+                Refuser
+              </button>
+            </span>
+          </li>
+        }
+      </ul>
+    }
+
+    <p class="title">Notifications</p>
+    <ul>
+      @for (notification of notificationList(); track notification.id) {
+        <li [class.unread]="!notification.read">
+          <button
+            type="button"
+            class="notification"
+            (click)="open(notification, menu)"
+          >
+            <strong>{{ title(notification) }}</strong>
+            <span>{{ text(notification) }}</span>
+            <span class="hint">
+              {{ organizationName(notification) }} ·
+              {{ date(notification.createdAt) }}
+            </span>
+          </button>
+        </li>
+      } @empty {
+        <li class="hint">
+          {{
+            notifications.isLoading() ? 'Chargement…' : 'Aucune notification.'
+          }}
+        </li>
+      }
+    </ul>
+  </div>
+</details>

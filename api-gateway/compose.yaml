@@ -7,5 +7,6 @@ services:
       INVENTORY_SERVICE_URL: http://inventory-service:3002
       PURCHASE_SERVICE_URL: http://purchase-service:3003
       SALES_SERVICE_URL: http://sales-service:3004
+      NOTIFICATION_SERVICE_URL: http://notification-service:3005
     ports: ['3000:3000']
     volumes: ['.:/app', '/app/node_modules']

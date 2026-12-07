@@ -172,17 +172,19 @@ model PriceSnapshot {
 // une société et une note à la place de l'état.
 // Un exemplaire physique : il aura son emplacement et ses photos.
 model InventoryItem {
-  id             String          @id @default(uuid()) @db.Uuid
-  organizationId String          @db.Uuid
-  productId      String          @db.Uuid
-  condition      Condition?
-  language       Language?
-  gradingCompany GradingCompany?
-  grade          Decimal?        @db.Decimal(3, 1)
+  id               String          @id @default(uuid()) @db.Uuid
+  organizationId   String          @db.Uuid
+  productId        String          @db.Uuid
+  condition        Condition?
+  language         Language?
+  gradingCompany   GradingCompany?
+  grade            Decimal?        @db.Decimal(3, 1)
   // Valorisée au prix reverse du produit Cardmarket (`trendHolo`).
-  reverse        Boolean         @default(false)
-  createdAt      DateTime        @default(now())
-  updatedAt      DateTime        @updatedAt
+  reverse          Boolean         @default(false)
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+  // Stock inactif signalé : une seule notification par exemplaire.
+  dormantAlertedAt DateTime?
 
   product Product @relation(fields: [productId], references: [id])
 

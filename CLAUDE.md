@@ -28,7 +28,8 @@ Docker Compose. mail-service : Python 3.14, FastAPI, uv, pytest, ruff.
   est relayé tel quel à identity, sauf `/api/organizations/:id/inventory/**`
   et `/api/products/**` relayés à inventory, et
   `/api/organizations/:id/purchases/**` relayé à purchase et
-  `/api/organizations/:id/sales/**` à sales (`relay.ts`). La
+  `/api/organizations/:id/sales/**` à sales, et `/api/notifications/**` à
+  notification (`relay.ts`). La
   gateway est le seul endroit qui vérifie le cookie `session` (`authenticate`,
   via `/api/sessions/current`) : les services reçoivent l'utilisateur en
   en-têtes (`x-user-id`, `x-session-id`, `x-staff-permissions`), jamais le
@@ -43,14 +44,17 @@ Docker Compose. mail-service : Python 3.14, FastAPI, uv, pytest, ruff.
   (`/api/organizations/:organizationId/purchases`).
 - `sales-service/` : NestJS + Prisma, ventes de chaque organisation
   (`/api/organizations/:organizationId/sales`).
+- `notification-service/` : NestJS + Prisma, notifications de l'app
+  (`/api/notifications`), créées par les événements RabbitMQ de la file
+  `notification-service`.
 - `mail-service/` : Python + FastAPI, sans base ni route, consumer RabbitMQ
   (aio-pika) de la file `mail-service` : chaque événement `mail.send` envoie un
   template (`account-confirmation`, `workspace-invitation`) par SMTP ; Mailpit
   en dev.
 - `scheduler/` : NestJS sans base ni API (`createApplicationContext`,
   `@nestjs/schedule`), une seule instance : publie les tâches planifiées dans
-  RabbitMQ (`catalog.sync` au démarrage puis toutes les heures, file
-  `inventory-service`).
+  RabbitMQ (file `inventory-service`) : `catalog.sync` au démarrage puis
+  toutes les heures, `alerts.check` au démarrage puis chaque jour à 8 h (Paris).
 - `autoscaler/` : script shell (image `docker:cli`) qui scale le stack Swarm de
   démo (`swarm.compose.yaml`). Stack, load balancing, replicas et autoscaling :
   `docs/deploiement-swarm.md`.
@@ -60,10 +64,10 @@ Docker Compose. mail-service : Python 3.14, FastAPI, uv, pytest, ruff.
 ```bash
 make                                 # = make help : tableaux des commandes par catégorie
 make install                         # npm install dans chaque projet + hooks lefthook
-make build                           # build des 7 projets
-make test                            # tests du frontend, d'identity-service, inventory-service, purchase-service, sales-service et mail-service
+make build                           # build des 8 projets
+make test                            # tests du frontend, d'identity-service, inventory-service, purchase-service, sales-service, notification-service et mail-service
 make format                          # Prettier sur tout le dépôt, ruff format pour mail-service
-make lint                            # ESLint dans les 7 projets, ruff pour mail-service
+make lint                            # ESLint dans les 8 projets, ruff pour mail-service
 make quality                         # make format puis make lint
 make docker-dev-up-rebuild           # tout le système en arrière-plan (dev.compose.yaml fait un include: des composes des projets)
 make docker-dev-down                 # arrête la stack
@@ -76,7 +80,7 @@ Dans le dossier d'un projet :
 ```bash
 npm run start:dev                    # frontend : npm start
 npm run build                        # services : prisma generate && nest build → dist/main.js
-npm test                             # frontend (Vitest), identity-service, inventory-service, purchase-service, sales-service
+npm test                             # frontend (Vitest), identity-service, inventory-service, purchase-service, sales-service, notification-service
 npm run lint                         # ESLint (services Prisma : prisma generate d'abord)
 npx jest src/user.service.spec.ts    # un fichier de test (après un premier npx prisma generate)
 npx jest -t "nom du test"            # un test par nom
@@ -252,6 +256,19 @@ mail-service, ruff puis pytest via uv.
     l'achat a été supprimé depuis la vente ;
   - une vente ne change plus après sa création : son détail est lu sur la
     replica, puis sur le master s'il n'y est pas encore.
+- **notification** :
+  - une notification appartient à une organisation (`Notification`) : chaque
+    membre la voit, un membre retiré ne la voit plus (ses organisations sont
+    demandées à identity à chaque lecture) ;
+  - `eventId` unique : un événement redonné par RabbitMQ ne crée pas de
+    doublon ; une écriture en échec remet l'événement en file après 5 s ;
+  - ouvrir la cloche du frontend marque tout comme lu (`ReadCursor.readUntil`,
+    un par utilisateur) ; pas de replica, une notification lue ne doit pas
+    réapparaître non lue ;
+  - stock inactif (`alerts.check`, `AlertService` d'inventory) : un exemplaire
+    au stock depuis plus de 90 jours entiers, comme le widget « Stock
+    dormant », est marqué (`InventoryItem.dormantAlertedAt`) et signalé une
+    seule fois, en une requête ; un `stock.dormant` par organisation.
 - **mail** :
   - les liens des e-mails sont construits par mail-service à partir de
     `APP_URL`, jamais reçus de l'appelant ; les valeurs saisies par les
@@ -268,9 +285,10 @@ mail-service, ruff puis pytest via uv.
     remplace `email` qu'à la confirmation : l'ancienne reste celle du compte ;
     un lien au plus par minute (429), et `pendingEmail` est oublié quand le
     lien expire.
-- **Communication inter-services** (inventory, purchase et sales → identity,
-  purchase et sales → inventory, sales → purchase, en synchrone ; identity → mail-service et scheduler → inventory en asynchrone ;
-  le reste est cible) :
+- **Communication inter-services** (inventory, purchase, sales et
+  notification → identity, purchase et sales → inventory, sales → purchase, en
+  synchrone ; identity → mail-service, scheduler → inventory et inventory →
+  notification en asynchrone ; le reste est cible) :
   - synchrone : `fetch` avec `signal: AbortSignal.timeout(5000)` et une URL en
     variable d'env `SERVICE_X_URL` ;
   - asynchrone : RabbitMQ via `@nestjs/microservices`, une file durable par
@@ -278,7 +296,7 @@ mail-service, ruff puis pytest via uv.
     ignorer les doublons ;
   - tout appel entre la gateway et les services porte `x-internal-token`
     (`INTERNAL_TOKEN`) : `InternalGuard`, global dans identity, inventory,
-    purchase et sales, refuse les autres, sans quoi n'importe qui pourrait envoyer un
+    purchase, sales et notification, refuse les autres, sans quoi n'importe qui pourrait envoyer un
     `x-user-id` ;
   - pas de lib partagée en dessous de 3 services qui partagent le même contrat.
 - **Docker** :

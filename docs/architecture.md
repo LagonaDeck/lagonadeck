@@ -39,12 +39,21 @@ flowchart TB
   purchase --> purchaseDb
   sales --> salesDb
 
+  subgraph gNotification["notification"]
+    notification["notification-service<br/>notifications de l'app"]
+    notificationDb[("notification-db")]
+  end
+  gateway --> notification
+  notification --> notificationDb
+
   subgraph gMail["mail"]
     rabbitmq[["RabbitMQ"]] --> mail["mail-service<br/>Python + FastAPI"] --> smtp["SMTP<br/>Mailpit en local"]
   end
   identity -.->|"mail.send"| rabbitmq
-  scheduler["scheduler<br/>tâches planifiées"] -.->|"catalog.sync"| rabbitmq
+  scheduler["scheduler<br/>tâches planifiées"] -.->|"catalog.sync<br/>alerts.check"| rabbitmq
   rabbitmq -.-> inventory
+  inventory -.->|"stock.dormant"| rabbitmq
+  rabbitmq -.-> notification
 
   inventory -->|"synchro du catalogue"| external["TCGdex, Cardmarket"]
 ```
@@ -62,20 +71,22 @@ flowchart LR
   sales --> identity["identity-service"]
   purchase --> identity
   inventory --> identity
+  notification["notification-service"] --> identity
 ```
 
 ## Services et rôles
 
-| Service           | Techno               | Base       | Port (dev) | Rôle                                                                                           |
-| ----------------- | -------------------- | ---------- | ---------- | ---------------------------------------------------------------------------------------------- |
-| frontend          | Angular 22, nginx    | —          | 4200       | Interface ; en prod, nginx sert l'application et relaie `/api/` à la gateway                   |
-| api-gateway       | NestJS 11            | —          | 3000       | Seul point d'entrée HTTP : cookies de session, authentification, routage vers les services     |
-| identity-service  | NestJS 11, Prisma 7  | PostgreSQL | 3001       | Comptes, confirmation d'e-mail, sessions, organisations, groupes, permissions, invitations     |
-| inventory-service | NestJS 11, Prisma 7  | PostgreSQL | 3002       | Catalogue Pokémon global (TCGdex, prix Cardmarket, historique) et stock de chaque organisation |
-| purchase-service  | NestJS 11, Prisma 7  | PostgreSQL | 3003       | Achats en lots, répartition du coût entre les exemplaires, capital immobilisé                  |
-| sales-service     | NestJS 11, Prisma 7  | PostgreSQL | 3004       | Ventes, répartition du prix et des frais, marge sur le coût d'achat                            |
-| mail-service      | Python 3.14, FastAPI | —          | 3007       | Consumer RabbitMQ : envoie les e-mails (confirmation de compte, invitation) par SMTP           |
-| scheduler         | NestJS 11            | —          | —          | Publie les tâches planifiées dans RabbitMQ (`catalog.sync` toutes les heures), sans API        |
+| Service              | Techno               | Base       | Port (dev) | Rôle                                                                                           |
+| -------------------- | -------------------- | ---------- | ---------- | ---------------------------------------------------------------------------------------------- |
+| frontend             | Angular 22, nginx    | —          | 4200       | Interface ; en prod, nginx sert l'application et relaie `/api/` à la gateway                   |
+| api-gateway          | NestJS 11            | —          | 3000       | Seul point d'entrée HTTP : cookies de session, authentification, routage vers les services     |
+| identity-service     | NestJS 11, Prisma 7  | PostgreSQL | 3001       | Comptes, confirmation d'e-mail, sessions, organisations, groupes, permissions, invitations     |
+| inventory-service    | NestJS 11, Prisma 7  | PostgreSQL | 3002       | Catalogue Pokémon global (TCGdex, prix Cardmarket, historique) et stock de chaque organisation |
+| purchase-service     | NestJS 11, Prisma 7  | PostgreSQL | 3003       | Achats en lots, répartition du coût entre les exemplaires, capital immobilisé                  |
+| sales-service        | NestJS 11, Prisma 7  | PostgreSQL | 3004       | Ventes, répartition du prix et des frais, marge sur le coût d'achat                            |
+| mail-service         | Python 3.14, FastAPI | —          | 3007       | Consumer RabbitMQ : envoie les e-mails (confirmation de compte, invitation) par SMTP           |
+| notification-service | NestJS 11, Prisma 7  | PostgreSQL | 3005       | Notifications de l'app (stock inactif), lues ou non par chaque membre                          |
+| scheduler            | NestJS 11            | —          | —          | Publie les tâches planifiées dans RabbitMQ (`catalog.sync`, `alerts.check`), sans API          |
 
 Chaque dossier racine est un projet indépendant : son `package.json` (ou
 `pyproject.toml`), son `Dockerfile`, son `compose.yaml`, sa base. Aucun code
@@ -129,24 +140,27 @@ de l'utilisateur dans l'organisation, puis décide (lecture pour un membre,
 Quand l'appelant a besoin de la réponse : `fetch` natif, délai de 5 s, URL du
 service en variable d'environnement.
 
-| Appelant          | Appelé            | Pour                                                       |
-| ----------------- | ----------------- | ---------------------------------------------------------- |
-| api-gateway       | tous              | relayer les requêtes du frontend                           |
-| inventory-service | identity-service  | permissions                                                |
-| purchase-service  | identity-service  | permissions                                                |
-| purchase-service  | inventory-service | créer et retirer les exemplaires d'un achat, prix du stock |
-| sales-service     | identity-service  | permissions                                                |
-| sales-service     | inventory-service | lire, sortir et remettre les exemplaires vendus            |
-| sales-service     | purchase-service  | coût d'achat des exemplaires vendus                        |
+| Appelant             | Appelé            | Pour                                                           |
+| -------------------- | ----------------- | -------------------------------------------------------------- |
+| api-gateway          | tous              | relayer les requêtes du frontend                               |
+| inventory-service    | identity-service  | permissions                                                    |
+| purchase-service     | identity-service  | permissions                                                    |
+| purchase-service     | inventory-service | créer et retirer les exemplaires d'un achat, prix du stock     |
+| sales-service        | identity-service  | permissions                                                    |
+| sales-service        | inventory-service | lire, sortir et remettre les exemplaires vendus                |
+| sales-service        | purchase-service  | coût d'achat des exemplaires vendus                            |
+| notification-service | identity-service  | organisations de l'utilisateur, dont il voit les notifications |
 
 ### Appels asynchrones (RabbitMQ)
 
 Quand l'appelant n'attend pas le résultat. Une file durable par consumer :
 
-| Événement      | Publié par | File (consumer)     | Pour                                         |
-| -------------- | ---------- | ------------------- | -------------------------------------------- |
-| `mail.send`    | identity   | `mail-service`      | envoyer un e-mail                            |
-| `catalog.sync` | scheduler  | `inventory-service` | synchroniser le catalogue, toutes les heures |
+| Événement       | Publié par | File (consumer)        | Pour                                           |
+| --------------- | ---------- | ---------------------- | ---------------------------------------------- |
+| `mail.send`     | identity   | `mail-service`         | envoyer un e-mail                              |
+| `catalog.sync`  | scheduler  | `inventory-service`    | synchroniser le catalogue, toutes les heures   |
+| `alerts.check`  | scheduler  | `inventory-service`    | chercher le stock inactif, chaque matin        |
+| `stock.dormant` | inventory  | `notification-service` | notifier une organisation de son stock inactif |
 
 identity publie `mail.send` sans attendre, et mail-service le consomme :
 
@@ -176,6 +190,33 @@ Quand inventory a plusieurs instances, RabbitMQ donne l'événement à une seule
 la synchro ne tourne pas dans chaque instance. L'ack attend la fin de la
 synchro ; si l'instance s'arrête avant, l'événement passe à une autre. Un
 doublon ne coûte rien : un fichier n'est retéléchargé qu'après 24 h.
+
+### Une alerte de stock inactif
+
+```mermaid
+sequenceDiagram
+  participant T as scheduler
+  participant V as inventory-service
+  participant Q as RabbitMQ
+  participant N as notification-service
+  participant B as Navigateur
+
+  T->>Q: alerts.check (chaque matin, et au démarrage)
+  Q->>V: une seule instance
+  V->>V: marque les exemplaires qui passent 90 jours au stock,<br/>en une requête : chacun n'est signalé qu'une fois
+  V->>Q: stock.dormant { eventId, organizationId, count, products }
+  Q->>N: message
+  N->>N: une notification par organisation (eventId unique : pas de doublon)
+  alt base indisponible
+    N->>Q: remis en file après 5 s
+  end
+  B->>N: GET /api/notifications (toutes les minutes, via la gateway)
+  N-->>B: notifications de ses organisations, lues ou non
+```
+
+Une notification appartient à l'organisation : chaque membre la voit, et un
+membre retiré ne la voit plus. Ouvrir la cloche marque tout comme lu
+(`ReadCursor.readUntil`, un par utilisateur).
 
 ## Cohérence entre services
 
@@ -230,17 +271,20 @@ remet, sauf ceux dont l'achat a été supprimé entre-temps.
 
 ## Données
 
-| Base         | Contenu                                                                               |
-| ------------ | ------------------------------------------------------------------------------------- |
-| identity-db  | `User`, `Session`, `EmailConfirmation`, `Organization`, membres, groupes, invitations |
-| inventory-db | `Product`, `CardmarketProduct`, `PriceSnapshot`, `InventoryItem`, `CatalogReport`     |
-| purchase-db  | `Purchase`, `PurchaseLine`                                                            |
-| sales-db     | `Sale`, `SaleLine`                                                                    |
+| Base            | Contenu                                                                               |
+| --------------- | ------------------------------------------------------------------------------------- |
+| identity-db     | `User`, `Session`, `EmailConfirmation`, `Organization`, membres, groupes, invitations |
+| inventory-db    | `Product`, `CardmarketProduct`, `PriceSnapshot`, `InventoryItem`, `CatalogReport`     |
+| purchase-db     | `Purchase`, `PurchaseLine`                                                            |
+| sales-db        | `Sale`, `SaleLine`                                                                    |
+| notification-db | `Notification`, `ReadCursor`                                                          |
 
 Une ligne d'achat ou de vente copie le produit et l'état de son exemplaire :
 elle reste lisible quand l'exemplaire quitte le stock, sans appel à inventory.
-Dans la stack de démo, chaque base a une replica en lecture seule (streaming
-replication) pour les lectures fréquentes qui tolèrent un léger retard.
+Dans la stack de démo, chaque base métier a une replica en lecture seule
+(streaming replication) pour les lectures fréquentes qui tolèrent un léger
+retard. notification-db n'en a pas : une notification tout juste lue ne doit
+pas réapparaître non lue.
 
 ## Déploiement
 

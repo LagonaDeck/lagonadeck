@@ -1,0 +1,40 @@
+import { Controller, Logger } from '@nestjs/common';
+import { Ctx, EventPattern, Payload, RmqContext } from '@nestjs/microservices';
+import type { Channel, Message } from 'amqplib';
+import { NotificationType } from './generated/prisma/enums';
+import {
+  NotificationService,
+  type OrganizationEvent,
+} from './notification.service';
+
+const RETRY_DELAY_MS = 5000;
+
+// Événements publiés par les autres services, chacun devient une notification.
+@Controller()
+export class EventController {
+  private readonly logger = new Logger(EventController.name);
+
+  constructor(private readonly notificationService: NotificationService) {}
+
+  @EventPattern('stock.dormant')
+  async stockDormant(
+    @Payload() event: OrganizationEvent,
+    @Ctx() context: RmqContext,
+  ): Promise<void> {
+    const channel = context.getChannelRef() as Channel;
+    const message = context.getMessage() as Message;
+    try {
+      await this.notificationService.create(
+        NotificationType.STOCK_DORMANT,
+        event,
+      );
+      channel.ack(message);
+    } catch (error) {
+      // Base indisponible : l'événement revient plus tard au lieu d'être perdu.
+      this.logger.error(
+        `stock.dormant non enregistré, remis en file dans 5 s : ${String(error)}`,
+      );
+      setTimeout(() => channel.nack(message, false, true), RETRY_DELAY_MS);
+    }
+  }
+}

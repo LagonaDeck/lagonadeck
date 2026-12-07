@@ -3,6 +3,8 @@ import { NestFactory } from '@nestjs/core';
 import { MicroserviceOptions, Transport } from '@nestjs/microservices';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { PrismaPg } from '@prisma/adapter-pg';
+import { AlertController } from './alert.controller';
+import { AlertService } from './alert.service';
 import { CatalogSyncController } from './catalog-sync.controller';
 import { CatalogSyncService } from './catalog-sync.service';
 import { PrismaClient } from './generated/prisma/client';
@@ -29,6 +31,7 @@ const prismaClient = (connectionString?: string) =>
     ProductController,
     InventoryController,
     CatalogSyncController,
+    AlertController,
   ],
   providers: [
     IdentityService,
@@ -36,6 +39,7 @@ const prismaClient = (connectionString?: string) =>
     InventoryService,
     ReportService,
     CatalogSyncService,
+    AlertService,
     {
       provide: PrismaClient,
       useFactory: () => prismaClient(process.env.DATABASE_URL),

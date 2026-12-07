@@ -1,0 +1,28 @@
+services:
+  notification-service:
+    build: { context: ., target: dev }
+    command: sh -c 'npx prisma migrate deploy && npm run start:dev'
+    environment:
+      INTERNAL_TOKEN: lagonadeck-dev-internal-token
+      DATABASE_URL: postgresql://lagonadeck:lagonadeck@notification-db:5432/app
+      IDENTITY_SERVICE_URL: http://identity-service:3001
+      RABBITMQ_URL: amqp://lagonadeck:lagonadeck@rabbitmq:5672
+    ports: ['3005:3005']
+    volumes: ['.:/app', '/app/node_modules']
+    depends_on:
+      notification-db: { condition: service_healthy }
+
+  notification-db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: lagonadeck
+      POSTGRES_PASSWORD: lagonadeck
+      POSTGRES_DB: app
+    volumes: ['notification-db:/var/lib/postgresql/data']
+    healthcheck:
+      test: ['CMD', 'pg_isready', '-U', 'lagonadeck', '-d', 'app']
+      interval: 2s
+      retries: 15
+
+volumes:
+  notification-db:

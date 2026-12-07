@@ -32,7 +32,7 @@ avec un tag unique (date et heure), et Swarm remplace les tasks sans coupure.
 
 Dans Docker Desktop, les conteneurs sont groupés par service, avec leurs
 bases : `lagonadeck-identity`, `lagonadeck-inventory`, `lagonadeck-purchase`,
-`lagonadeck-sales`, `lagonadeck-api-gateway`, `lagonadeck-mail`, `lagonadeck-frontend`,
+`lagonadeck-sales`, `lagonadeck-notification`, `lagonadeck-api-gateway`, `lagonadeck-mail`, `lagonadeck-frontend`,
 `lagonadeck-scheduler` et `lagonadeck-autoscaler`.
 
 ## Architecture
@@ -83,6 +83,11 @@ flowchart LR
     mailpit["mailpit<br/>localhost:8026"]
   end
 
+  subgraph gNotification["lagonadeck-notification"]
+    notification["notification-service<br/>1 à 4"]
+    notificationDb[("notification-db<br/>master")]
+  end
+
   subgraph gScheduler["lagonadeck-scheduler"]
     scheduler["scheduler<br/>1"]
   end
@@ -92,7 +97,9 @@ flowchart LR
   gateway --> inventory
   gateway --> purchase
   gateway --> sales
+  gateway --> notification
   inventory --> identity
+  notification --> identity
   purchase --> identity
   purchase --> inventory
   sales --> identity
@@ -111,9 +118,11 @@ flowchart LR
   sales --> salesDb
   sales --> salesReplica
   salesDb -. "streaming" .-> salesReplica
+  notification --> notificationDb
 
   identity -->|"mail.send"| rabbitmq --> mail --> mailpit
-  scheduler -->|"catalog.sync"| rabbitmq --> inventory
+  scheduler -->|"catalog.sync, alerts.check"| rabbitmq --> inventory
+  inventory -->|"stock.dormant"| rabbitmq --> notification
 ```
 
 L'autoscaler n'apparaît pas sur le schéma : il ne reçoit aucune requête, il
@@ -148,7 +157,8 @@ les 100 requêtes.
 ## Bases : master et replicas
 
 Chaque service a son master (`identity-db`, `inventory-db`, `purchase-db`,
-`sales-db`) et sa replica (`<service>-db-replica`). Les écritures et la plupart des lectures vont
+`sales-db`, `notification-db`) et, sauf notification-service, sa replica
+(`<service>-db-replica`). Les écritures et la plupart des lectures vont
 au master ; quelques lectures fréquentes vont à la replica.
 
 ### Vie d'une replica
@@ -242,13 +252,14 @@ flowchart TD
 ```
 
 - `autoscale.max: 4` : api-gateway, identity-service, inventory-service,
-  purchase-service et sales-service.
+  purchase-service, sales-service et notification-service.
 - `autoscale.follow: <service>` : les quatre replicas de base.
 - Une task démarrée depuis moins d'une minute est ignorée : son CPU est celui du
   démarrage (Node, migrations), pas de la charge.
 - Le scheduler reste à 1 instance : il publie `catalog.sync` toutes les heures
-  dans la file `inventory-service`, et RabbitMQ donne chaque événement à une
-  seule task d'inventory, quel que soit leur nombre.
+  et `alerts.check` chaque matin dans la file `inventory-service`, et RabbitMQ
+  donne chaque événement à une seule task d'inventory, quel que soit leur
+  nombre.
 - Réglages (variables d'env de l'autoscaler) : `INTERVAL=5`, `CPU_TARGET=20`,
   `COOLDOWN=20`.
 

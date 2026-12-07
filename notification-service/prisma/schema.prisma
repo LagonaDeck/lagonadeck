@@ -1,0 +1,37 @@
+// Schéma Prisma généré pour Prisma 7.
+// La datasource ne porte que le provider : l'URL de connexion vit dans
+// prisma.config.ts (variable d'environnement DATABASE_URL) et le client
+// reçoit un driver adapter (@prisma/adapter-pg) au runtime.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum NotificationType {
+  STOCK_DORMANT
+}
+
+// Une notification par organisation, vue par chacun de ses membres.
+model Notification {
+  id             String           @id @default(uuid()) @db.Uuid
+  // L'événement qui l'a créée : RabbitMQ peut le donner deux fois.
+  eventId        String           @unique @db.Uuid
+  organizationId String           @db.Uuid
+  type           NotificationType
+  // Détail propre au type, affiché par le frontend.
+  data           Json
+  createdAt      DateTime         @default(now())
+
+  @@index([organizationId, createdAt])
+}
+
+// Tout ce qui précède readUntil est lu : ouvrir la cloche lit tout.
+model ReadCursor {
+  userId    String   @id @db.Uuid
+  readUntil DateTime
+}

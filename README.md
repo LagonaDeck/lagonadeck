@@ -25,9 +25,10 @@ Les données du marché peuvent être utilisées afin de comparer le coût d'acq
 - Calcul des marges et des bénéfices
 - Tableau de bord personnalisable : valeur du stock, capital investi et
   immobilisé, bénéfice potentiel, stock dormant
+- Notifications dans l'application : stock inactif depuis plus de 90 jours
 
 À venir : ROI et analyse des performances, photos des cartes, alertes de prix
-et de stock dormant.
+et e-mails des alertes.
 
 ## Architecture
 
@@ -43,6 +44,7 @@ identity-service/   NestJS + Prisma : utilisateurs
 inventory-service/  NestJS + Prisma : catalogue Pokémon (TCGdex, prix Cardmarket), stock des organisations
 purchase-service/   NestJS + Prisma : achats et lots, répartition de leur coût entre les exemplaires
 sales-service/      NestJS + Prisma : ventes, sortie du stock et marge sur le coût d'achat
+notification-service/ NestJS + Prisma : notifications de l'app, reçues de RabbitMQ
 mail-service/       Python + FastAPI, sans base : envoi des e-mails par SMTP (Mailpit en dev), lus dans RabbitMQ
 scheduler/          NestJS, sans base ni API : publie les tâches planifiées dans RabbitMQ
 ```
@@ -54,9 +56,10 @@ Communication entre services :
 - **Asynchrone** (événements, traitements longs) : RabbitMQ via
   `@nestjs/microservices`, une file durable par consumer, ack manuel après
   traitement, `eventId` (`crypto.randomUUID()`) pour ignorer un doublon.
-  identity envoie ainsi ses e-mails à mail-service (file `mail-service`), et
-  le scheduler demande toutes les heures la synchro du catalogue à inventory
-  (file `inventory-service`).
+  identity envoie ainsi ses e-mails à mail-service (file `mail-service`), le
+  scheduler demande la synchro du catalogue et la recherche du stock inactif à
+  inventory (file `inventory-service`), qui publie ses alertes à
+  notification-service (file `notification-service`).
 
 ## Démarrage
 
@@ -65,7 +68,7 @@ make docker-dev-up-rebuild   # arrêt : make docker-dev-down
 ```
 
 Lance le frontend (4200), l'api-gateway (3000), identity-service (3001),
-inventory-service (3002), purchase-service (3003), sales-service (3004), mail-service (3007) et le scheduler en hot reload,
+inventory-service (3002), purchase-service (3003), sales-service (3004), notification-service (3005), mail-service (3007) et le scheduler en hot reload,
 avec un Postgres par service, RabbitMQ (interface sur
 http://localhost:15672, lagonadeck / lagonadeck) et Mailpit, qui garde
 tous les e-mails envoyés (http://localhost:8025). Les migrations Prisma sont appliquées au démarrage. Chaque

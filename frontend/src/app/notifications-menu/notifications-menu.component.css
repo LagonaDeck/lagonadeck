@@ -41,6 +41,8 @@ details[open] summary {
   width: min(22rem, calc(100vw - 2rem));
   border: 1px solid var(--rule);
   border-radius: 0.75rem;
+  max-height: 70vh;
+  overflow-y: auto;
   background: var(--surface);
   box-shadow: 0 12px 28px -12px var(--shadow);
 }
@@ -49,6 +51,10 @@ details[open] summary {
   margin: 0;
   padding: 0.85rem 1rem;
   font-weight: 700;
+}
+
+ul + .title {
+  border-top: 1px solid var(--rule);
 }
 
 .error {
@@ -80,4 +86,21 @@ li > span:first-child {
   display: flex;
   align-items: center;
   gap: 0.75rem;
+}
+
+li.unread {
+  box-shadow: inset 3px 0 var(--blue);
+}
+
+.notification {
+  display: grid;
+  gap: 0.2rem;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
 }

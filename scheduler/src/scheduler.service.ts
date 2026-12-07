@@ -18,14 +18,25 @@ export class SchedulerService implements OnApplicationBootstrap {
   // l'heure suivante.
   onApplicationBootstrap(): void {
     this.syncCatalog();
+    this.checkAlerts();
   }
 
   @Cron(CronExpression.EVERY_HOUR)
   syncCatalog(): void {
-    this.inventory.emit('catalog.sync', {}).subscribe({
-      complete: () => this.logger.log('catalog.sync publié'),
+    this.publish('catalog.sync');
+  }
+
+  // Le matin, heure de Paris : les alertes arrivent avant la journée de vente.
+  @Cron('0 8 * * *', { timeZone: 'Europe/Paris' })
+  checkAlerts(): void {
+    this.publish('alerts.check');
+  }
+
+  private publish(pattern: string): void {
+    this.inventory.emit(pattern, {}).subscribe({
+      complete: () => this.logger.log(`${pattern} publié`),
       error: (error) =>
-        this.logger.error(`Échec de la publication de catalog.sync : ${error}`),
+        this.logger.error(`Échec de la publication de ${pattern} : ${error}`),
     });
   }
 }
