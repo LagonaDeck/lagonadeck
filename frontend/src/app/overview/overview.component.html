@@ -96,24 +96,30 @@
         <p class="value">{{ stat(widget).value }}</p>
         <p class="hint">{{ stat(widget).hint }}</p>
       </section>
+    } @else if (widget.kind === 'chart') {
+      <section class="widget chart">
+        <h2>{{ widget.label }}</h2>
+        <p class="hint">Par mois, en CHF, sur la période.</p>
+        <app-sales-chart [months]="salesByMonth()" />
+      </section>
     } @else {
       <section class="widget list">
         <h2>{{ widget.label }}</h2>
         <p class="hint">{{ listHints[widget.id] }}</p>
         <ul>
-          @for (row of rows(widget.id); track row.item.id) {
+          @for (row of rows(widget.id); track row.id) {
             <li>
-              <a [routerLink]="['/app/inventory', row.item.id]">
-                <strong>{{ cardName(row.item.product) }}</strong>
-                <span class="hint">{{ productDetails(row.item.product) }}</span>
+              <a [routerLink]="row.link">
+                <strong>{{ row.name }}</strong>
+                <span class="hint">{{ row.details }}</span>
               </a>
               <span class="meta">
-                {{ formatPrice(row.item.price) }}
-                <span class="hint">{{ row.detail }}</span>
+                <span [class.loss]="row.loss">{{ row.value }}</span>
+                <span class="hint">{{ row.note }}</span>
               </span>
             </li>
           } @empty {
-            <li class="hint">{{ emptyText(widget.id) }}</li>
+            <li class="hint">{{ emptyTexts[widget.id] }}</li>
           }
         </ul>
       </section>

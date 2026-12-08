@@ -240,9 +240,9 @@ mail-service, ruff puis pytest via uv.
 - **tableau de bord** (`overview/` du frontend) : widgets à afficher ou
   déplacer, choix gardés sur le compte pour suivre l'utilisateur d'un appareil
   à l'autre (`User.dashboardWidgets`, `me/dashboard-widgets`) ; la période
-  filtre le capital investi (date d'achat) et les produits acquis (date
-  d'entrée au stock) ; les indicateurs de ventes s'ajouteront avec le service
-  de ventes.
+  filtre le capital investi (date d'achat), les produits acquis (date
+  d'entrée au stock) et tous les widgets de ventes (date de vente) ; bénéfice
+  réalisé, marge et ROI ne comptent que les exemplaires vendus au coût connu.
 - **sales** :
   - une vente (un ou plusieurs exemplaires du stock) a un acheteur, une date,
     un prix et des frais ; lecture pour un membre, écriture avec `SALE_MANAGE`
@@ -261,6 +261,9 @@ mail-service, ruff puis pytest via uv.
   - supprimer une vente remet ses exemplaires au stock avec leurs ids
     (correction de saisie ou retour), sauf ceux qui y sont déjà et ceux dont
     l'achat a été supprimé depuis la vente ;
+  - `GET sales/monthly` (chiffre d'affaires et marge par mois, mois sans vente
+    omis) et `GET sales/items` (exemplaires vendus, les plus récents ou par
+    marge) alimentent le tableau de bord ;
   - une vente ne change plus après sa création : son détail est lu sur la
     replica, puis sur le master s'il n'y est pas encore.
 - **notification** :

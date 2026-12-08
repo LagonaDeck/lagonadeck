@@ -5,6 +5,7 @@ import {
   ArrayMaxSize,
   ArrayMinSize,
   ArrayUnique,
+  IsIn,
   IsISO8601,
   IsInt,
   IsNotEmpty,
@@ -134,6 +135,26 @@ export class SalesSummaryQueryDto {
   to?: string;
 }
 
+export class ListSoldItemsDto extends SalesSummaryQueryDto {
+  @ApiPropertyOptional({
+    enum: ['recent', 'best', 'worst'],
+    default: 'recent',
+    description:
+      'Derniers vendus, ou plus forte ou plus faible marge (sans ceux au coût inconnu).',
+  })
+  @IsOptional()
+  @IsIn(['recent', 'best', 'worst'])
+  sort?: 'recent' | 'best' | 'worst' = 'recent';
+
+  @ApiPropertyOptional({ default: 20, minimum: 1, maximum: 100 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  take?: number = 20;
+}
+
 export class SaleLineDto {
   @ApiProperty({ format: 'uuid' })
   id!: string;
@@ -214,6 +235,33 @@ export class SaleLineDto {
     description: 'Prix moins frais et coût, null sans coût.',
   })
   margin!: string | null;
+}
+
+export class SoldItemDto extends SaleLineDto {
+  @ApiProperty({ format: 'uuid' })
+  saleId!: string;
+
+  @ApiProperty({ format: 'date', example: '2026-11-24' })
+  soldAt!: string;
+}
+
+export class MonthlySalesDto {
+  @ApiProperty({ example: '2026-11' })
+  month!: string;
+
+  @ApiProperty({
+    type: String,
+    example: '820.00',
+    description: 'Prix moins frais.',
+  })
+  revenue!: string;
+
+  @ApiProperty({
+    type: String,
+    example: '210.00',
+    description: 'Marge des exemplaires dont le coût est connu.',
+  })
+  margin!: string;
 }
 
 export class SaleDto {

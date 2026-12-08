@@ -8,6 +8,7 @@ import {
   input,
   signal,
 } from '@angular/core';
+import { niceStep } from '../utils/chart.util';
 import { formatPrice } from '../utils/format.util';
 import { PricePoint } from '../models/product';
 
@@ -23,15 +24,6 @@ const SERIES: Series[] = [
 
 const HEIGHT = 240;
 const MARGIN = { top: 12, right: 16, bottom: 28, left: 64 };
-const TICKS = 4;
-
-// Pas « rond » (1, 2, 2,5 ou 5 × 10ⁿ) pour des graduations lisibles.
-function niceStep(range: number): number {
-  const raw = range / TICKS;
-  const power = 10 ** Math.floor(Math.log10(raw));
-  const step = [1, 2, 2.5, 5, 10].find((f) => f * power >= raw) ?? 10;
-  return step * power;
-}
 
 const shortDate = (iso: string) =>
   new Date(`${iso}T00:00:00Z`).toLocaleDateString('fr-CH', {
@@ -44,7 +36,7 @@ const shortDate = (iso: string) =>
 @Component({
   selector: 'app-price-history-chart',
   templateUrl: './price-history-chart.component.html',
-  styleUrl: './price-history-chart.component.css',
+  styleUrls: ['../styles/chart.css', './price-history-chart.component.css'],
 })
 export class PriceHistoryChartComponent {
   readonly points = input.required<PricePoint[]>();

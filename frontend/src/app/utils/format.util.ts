@@ -17,6 +17,14 @@ export const formatTimestamp = (iso: string): string =>
 export const formatCount = (value: number): string =>
   value.toLocaleString('fr-CH');
 
+const percent = new Intl.NumberFormat('fr-CH', {
+  style: 'percent',
+  maximumFractionDigits: 1,
+});
+
+export const formatPercent = (ratio: number | null): string =>
+  ratio === null ? '—' : percent.format(ratio);
+
 // Une image introuvable chez la source garde sa place, sans icône cassée.
 export const hideBrokenImage = (event: Event): void => {
   (event.target as HTMLImageElement).style.visibility = 'hidden';

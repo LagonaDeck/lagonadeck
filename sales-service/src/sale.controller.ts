@@ -19,10 +19,13 @@ import { CurrentUserId } from './current-user';
 import {
   CreateSaleDto,
   ListSalesDto,
+  ListSoldItemsDto,
+  MonthlySalesDto,
   SaleDetailDto,
   SaleDto,
   SalesSummaryDto,
   SalesSummaryQueryDto,
+  SoldItemDto,
 } from './sale.dto';
 import { SaleService } from './sale.service';
 
@@ -56,6 +59,30 @@ export class SaleController {
     @Query() query: SalesSummaryQueryDto,
   ): Promise<SalesSummaryDto> {
     return this.saleService.summary(userId, organizationId, query);
+  }
+
+  @Get('monthly')
+  @ApiOperation({
+    summary: 'Ventes de chaque mois d’une période, ceux sans vente omis.',
+  })
+  @ApiResponse({ status: 200, type: [MonthlySalesDto] })
+  monthly(
+    @CurrentUserId() userId: string,
+    @Param('organizationId', ParseUUIDPipe) organizationId: string,
+    @Query() query: SalesSummaryQueryDto,
+  ): Promise<MonthlySalesDto[]> {
+    return this.saleService.monthly(userId, organizationId, query);
+  }
+
+  @Get('items')
+  @ApiOperation({ summary: 'Exemplaires vendus sur une période.' })
+  @ApiResponse({ status: 200, type: [SoldItemDto] })
+  soldItems(
+    @CurrentUserId() userId: string,
+    @Param('organizationId', ParseUUIDPipe) organizationId: string,
+    @Query() query: ListSoldItemsDto,
+  ): Promise<SoldItemDto[]> {
+    return this.saleService.soldItems(userId, organizationId, query);
   }
 
   @Post()

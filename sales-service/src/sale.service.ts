@@ -20,11 +20,14 @@ import { READ_REPLICA } from './read-replica';
 import {
   CreateSaleDto,
   ListSalesDto,
+  ListSoldItemsDto,
+  MonthlySalesDto,
   SaleDetailDto,
   SaleDto,
   SaleLineDto,
   SalesSummaryDto,
   SalesSummaryQueryDto,
+  SoldItemDto,
 } from './sale.dto';
 
 const ZERO = new Prisma.Decimal(0);
@@ -150,6 +153,26 @@ const toInventoryItem = (line: SaleLine) => ({
   reverse: line.reverse,
 });
 
+const soldLines = (
+  organizationId: string,
+  { from, to }: SalesSummaryQueryDto,
+) => Prisma.sql`
+  FROM "SaleLine" l
+  JOIN "Sale" s ON s."id" = l."saleId"
+  WHERE s."organizationId" = ${organizationId}::uuid
+  ${from ? Prisma.sql`AND s."soldAt" >= ${from}::date` : Prisma.empty}
+  ${to ? Prisma.sql`AND s."soldAt" <= ${to}::date` : Prisma.empty}`;
+
+const LINE_REVENUE = Prisma.sql`l."price" - l."fees"`;
+// NULL pour un exemplaire au coût inconnu : sum() l'ignore.
+const LINE_MARGIN = Prisma.sql`l."price" - l."fees" - l."cost"`;
+
+const SOLD_ITEM_SORTS = {
+  recent: Prisma.sql`ORDER BY s."soldAt" DESC, s."createdAt" DESC, l."position"`,
+  best: Prisma.sql`AND l."cost" IS NOT NULL ORDER BY ${LINE_MARGIN} DESC, s."soldAt" DESC, l."id"`,
+  worst: Prisma.sql`AND l."cost" IS NOT NULL ORDER BY ${LINE_MARGIN}, s."soldAt" DESC, l."id"`,
+};
+
 // Chaque requête filtre sur `organizationId` : une organisation ne voit ni ne
 // modifie jamais les ventes d'une autre, même avec l'id d'une de ses ventes.
 @Injectable()
@@ -255,6 +278,47 @@ export class SaleService {
       margin: marginOf(totals).toFixed(2),
       uncostedItemCount: itemCount - totals.costedItemCount,
     };
+  }
+
+  async monthly(
+    userId: string,
+    organizationId: string,
+    query: SalesSummaryQueryDto,
+  ): Promise<MonthlySalesDto[]> {
+    await this.identity.getPermissions(userId, organizationId);
+    const months = await this.prisma.$queryRaw<
+      { month: string; revenue: Prisma.Decimal; margin: Prisma.Decimal }[]
+    >`
+      SELECT
+        to_char(s."soldAt", 'YYYY-MM') AS "month",
+        sum(${LINE_REVENUE}) AS "revenue",
+        coalesce(sum(${LINE_MARGIN}), 0) AS "margin"
+      ${soldLines(organizationId, query)}
+      GROUP BY 1
+      ORDER BY 1`;
+    return months.map(({ month, revenue, margin }) => ({
+      month,
+      revenue: revenue.toFixed(2),
+      margin: margin.toFixed(2),
+    }));
+  }
+
+  async soldItems(
+    userId: string,
+    organizationId: string,
+    query: ListSoldItemsDto,
+  ): Promise<SoldItemDto[]> {
+    await this.identity.getPermissions(userId, organizationId);
+    const lines = await this.prisma.$queryRaw<(SaleLine & { soldAt: Date })[]>`
+      SELECT l.*, s."soldAt"
+      ${soldLines(organizationId, query)}
+      ${SOLD_ITEM_SORTS[query.sort ?? 'recent']}
+      LIMIT ${query.take}`;
+    return lines.map((line) => ({
+      ...toLineDto(line),
+      saleId: line.saleId,
+      soldAt: isoDate(line.soldAt),
+    }));
   }
 
   async get(

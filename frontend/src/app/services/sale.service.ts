@@ -1,11 +1,27 @@
 import { HttpClient, httpResource } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
-import { Sale, SaleDetail, SaleDraftLine, SalesSummary } from '../models/sale';
+import {
+  MonthlySales,
+  Sale,
+  SaleDetail,
+  SaleDraftLine,
+  SalesSummary,
+  SoldItem,
+} from '../models/sale';
 import { OrganizationService } from './organization.service';
 
 // Maximum accepté par l'API pour une page.
 const PAGE_SIZE = 100;
+
+const period = (from: string | undefined): Record<string, string> =>
+  from ? { from } : {};
+
+const nextMonth = (month: string): string => {
+  const date = new Date(`${month}-01T00:00:00Z`);
+  date.setUTCMonth(date.getUTCMonth() + 1);
+  return date.toISOString().slice(0, 7);
+};
 
 /**
  * Ventes de l'organisation courante. Les méthodes qui renvoient une ressource
@@ -40,10 +56,34 @@ export class SaleService {
     return sales.length === PAGE_SIZE;
   }
 
-  summary() {
+  summary(from: () => string | undefined = () => undefined) {
     return httpResource<SalesSummary>(() => {
       const base = this.base();
-      return base ? `${base}/summary` : undefined;
+      return base
+        ? { url: `${base}/summary`, params: period(from()) }
+        : undefined;
+    });
+  }
+
+  monthly(from: () => string | undefined) {
+    return httpResource<MonthlySales[]>(() => {
+      const base = this.base();
+      return base
+        ? { url: `${base}/monthly`, params: period(from()) }
+        : undefined;
+    });
+  }
+
+  soldItems(
+    sort: 'recent' | 'best' | 'worst',
+    take: number,
+    from: () => string | undefined,
+  ) {
+    return httpResource<SoldItem[]>(() => {
+      const base = this.base();
+      return base
+        ? { url: `${base}/items`, params: { sort, take, ...period(from()) } }
+        : undefined;
     });
   }
 
@@ -78,6 +118,45 @@ export class SaleService {
     const base = this.base();
     if (!base) return this.organizations.noCurrent();
     return this.http.delete<void>(`${base}/${saleId}`);
+  }
+
+  // L'API omet les mois sans vente : le graphique les montre à zéro, du début
+  // de la période (sinon de la première vente) au mois en cours.
+  withEmptyMonths(
+    sales: MonthlySales[],
+    from: string | undefined,
+    now = Date.now(),
+  ): MonthlySales[] {
+    if (!sales.length) return [];
+    const current = new Date(now).toISOString().slice(0, 7);
+    const latest = sales[sales.length - 1].month;
+    const end = latest > current ? latest : current;
+    const months: MonthlySales[] = [];
+    for (
+      let month = from?.slice(0, 7) ?? sales[0].month;
+      month <= end;
+      month = nextMonth(month)
+    ) {
+      months.push(
+        sales.find((sale) => sale.month === month) ?? {
+          month,
+          revenue: '0',
+          margin: '0',
+        },
+      );
+    }
+    return months;
+  }
+
+  // Coût et marge ne comptent que les exemplaires au coût connu : leur somme
+  // est ce que ces exemplaires ont rapporté, frais déduits.
+  marginRate({ margin, cost }: SalesSummary): number | null {
+    const revenue = Number(margin) + Number(cost);
+    return revenue > 0 ? Number(margin) / revenue : null;
+  }
+
+  roi({ margin, cost }: SalesSummary): number | null {
+    return Number(cost) > 0 ? Number(margin) / Number(cost) : null;
   }
 
   // Le prix du stock vaut déjà celui de la reverse, et aucun pour une gradée.

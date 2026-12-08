@@ -1,6 +1,10 @@
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
-import { CreateSaleDto, SalesSummaryQueryDto } from './sale.dto';
+import {
+  CreateSaleDto,
+  ListSoldItemsDto,
+  SalesSummaryQueryDto,
+} from './sale.dto';
 
 const ITEM_ID = '6f1c2b8e-3d4a-4f5b-9c6d-7e8f9a0b1c2d';
 
@@ -91,5 +95,24 @@ describe('SalesSummaryQueryDto', () => {
     );
 
     expect(errors.map(({ property }) => property)).toEqual(['from']);
+  });
+});
+
+describe('ListSoldItemsDto', () => {
+  const errors = async (query: object) =>
+    (await validate(plainToInstance(ListSoldItemsDto, query))).map(
+      ({ property }) => property,
+    );
+
+  it('accepte un tri, un nombre et une période', async () => {
+    expect(
+      await errors({ sort: 'worst', take: '5', from: '2026-11-01' }),
+    ).toEqual([]);
+  });
+
+  it('refuse un tri inconnu, plus de 100 exemplaires et un mois sans jour', async () => {
+    expect(
+      (await errors({ sort: 'price', take: '101', from: '2026-11' })).sort(),
+    ).toEqual(['from', 'sort', 'take']);
   });
 });

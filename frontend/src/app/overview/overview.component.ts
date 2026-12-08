@@ -14,12 +14,18 @@ import {
 } from '../models/dashboard-widget';
 import { InventoryItem } from '../models/inventory-item';
 import { cardName, productDetails } from '../models/product';
+import { lineDetails } from '../models/purchase';
+import { SoldItem } from '../models/sale';
+import { SalesChartComponent } from '../sales-chart/sales-chart.component';
 import { DashboardService } from '../services/dashboard.service';
 import { InventoryService } from '../services/inventory.service';
 import { OrganizationService } from '../services/organization.service';
 import { PurchaseService } from '../services/purchase.service';
+import { SaleService } from '../services/sale.service';
 import {
   formatCount,
+  formatDate,
+  formatPercent,
   formatPrice,
   formatTimestamp,
 } from '../utils/format.util';
@@ -31,6 +37,17 @@ const LIST_SIZE = 5;
 const LIST_HINTS: Record<string, string> = {
   recentlyAcquired: 'Par date d’entrée au stock, sur la période.',
   dormantStock: `Au stock depuis plus de ${DORMANT_DAYS} jours.`,
+  recentlySold: 'Par date de vente, sur la période.',
+  bestSales: 'Les plus gros bénéfices de la période.',
+  worstSales: 'Les plus petits bénéfices de la période, pertes comprises.',
+};
+
+const EMPTY_TEXTS: Record<string, string> = {
+  recentlyAcquired: 'Aucun produit acquis sur cette période.',
+  dormantStock: `Aucun produit en stock depuis plus de ${DORMANT_DAYS} jours.`,
+  recentlySold: 'Aucun produit vendu sur cette période.',
+  bestSales: 'Aucun produit au coût connu vendu sur cette période.',
+  worstSales: 'Aucun produit au coût connu vendu sur cette période.',
 };
 
 const PERIODS = [
@@ -47,6 +64,50 @@ const loaded = <T>(resource: HttpResourceRef<T | undefined>): T | undefined =>
 const unpricedHint = (count: number): string =>
   count ? ` Hors ${formatCount(count)} sans prix.` : '';
 
+const uncostedHint = (count: number): string =>
+  count ? ` Hors ${formatCount(count)} sans coût connu.` : '';
+
+interface Row {
+  id: string;
+  link: string[];
+  name: string;
+  details: string;
+  value: string;
+  loss: boolean;
+  note: string;
+}
+
+const stockRow = (item: InventoryItem, note: string): Row => ({
+  id: item.id,
+  link: ['/app/inventory', item.id],
+  name: cardName(item.product),
+  details: productDetails(item.product),
+  value: formatPrice(item.price),
+  loss: false,
+  note,
+});
+
+const soldRow = (item: SoldItem, value: string | null, note: string): Row => ({
+  id: item.id,
+  link: ['/app/sales', item.saleId],
+  name: cardName({ ...item, name: item.productName }),
+  details: lineDetails(item),
+  value: formatPrice(value),
+  loss: Number(value) < 0,
+  note,
+});
+
+const recentSaleRow = (item: SoldItem): Row => {
+  const profit =
+    item.margin === null
+      ? 'coût inconnu'
+      : `bénéfice ${formatPrice(item.margin)}`;
+  return soldRow(item, item.price, `${formatDate(item.soldAt)} · ${profit}`);
+};
+
+const profitRow = (item: SoldItem): Row =>
+  soldRow(item, item.margin, `Vendu ${formatPrice(item.price)}`);
+
 @Component({
   selector: 'app-overview',
   imports: [
@@ -54,6 +115,7 @@ const unpricedHint = (count: number): string =>
     LucideArrowUp,
     LucideSlidersHorizontal,
     RouterLink,
+    SalesChartComponent,
   ],
   templateUrl: './overview.component.html',
   styleUrl: './overview.component.css',
@@ -63,11 +125,10 @@ export class OverviewComponent {
   private readonly dashboardService = inject(DashboardService);
   private readonly inventoryService = inject(InventoryService);
   private readonly purchaseService = inject(PurchaseService);
+  private readonly saleService = inject(SaleService);
   readonly periods = PERIODS;
   readonly listHints = LIST_HINTS;
-  readonly cardName = cardName;
-  readonly productDetails = productDetails;
-  readonly formatPrice = formatPrice;
+  readonly emptyTexts = EMPTY_TEXTS;
   readonly periodDays = signal(0);
   readonly customizing = signal(false);
   readonly saveError = signal('');
@@ -102,6 +163,30 @@ export class OverviewComponent {
     'oldest',
     LIST_SIZE,
   );
+  private readonly salesSummary = this.saleService.summary(this.periodStart);
+  private readonly monthlySales = this.saleService.monthly(this.periodStart);
+  private readonly recentSales = this.saleService.soldItems(
+    'recent',
+    LIST_SIZE,
+    this.periodStart,
+  );
+  private readonly bestSales = this.saleService.soldItems(
+    'best',
+    LIST_SIZE,
+    this.periodStart,
+  );
+  private readonly worstSales = this.saleService.soldItems(
+    'worst',
+    LIST_SIZE,
+    this.periodStart,
+  );
+
+  readonly salesByMonth = computed(() =>
+    this.saleService.withEmptyMonths(
+      loaded(this.monthlySales) ?? [],
+      this.periodStart(),
+    ),
+  );
 
   widget(id: string): Widget {
     return WIDGETS.find((widget) => widget.id === id)!;
@@ -111,6 +196,8 @@ export class OverviewComponent {
     const inventory = loaded(this.inventorySummary);
     const stock = loaded(this.stockSummary);
     const purchases = loaded(this.purchasesSummary);
+    const sales = loaded(this.salesSummary);
+    const uncostedSales = uncostedHint(sales?.uncostedItemCount ?? 0);
     switch (id) {
       case 'stockValue':
         return {
@@ -134,9 +221,36 @@ export class OverviewComponent {
           value: formatPrice(stock?.immobilizedCapital ?? null),
           hint:
             'Coût d’achat du stock actuel.' +
-            (stock?.uncostedItemCount
-              ? ` Hors ${formatCount(stock.uncostedItemCount)} sans coût connu.`
-              : ''),
+            uncostedHint(stock?.uncostedItemCount ?? 0),
+        };
+      case 'revenue':
+        return {
+          value: formatPrice(sales?.revenue ?? null),
+          hint: 'Ventes de la période, frais déduits.',
+        };
+      case 'realizedProfit':
+        return {
+          value: formatPrice(sales?.margin ?? null),
+          hint:
+            'Ventes de la période, moins frais et coût d’achat.' +
+            uncostedSales,
+        };
+      case 'averageMargin':
+        return {
+          value: formatPercent(
+            sales ? this.saleService.marginRate(sales) : null,
+          ),
+          hint: 'Part de bénéfice dans l’argent encaissé.' + uncostedSales,
+        };
+      case 'averageRoi':
+        return {
+          value: formatPercent(sales ? this.saleService.roi(sales) : null),
+          hint: 'Bénéfice par rapport au coût d’achat.' + uncostedSales,
+        };
+      case 'saleCount':
+        return {
+          value: sales ? formatCount(sales.saleCount) : '—',
+          hint: `Sur la période. Produits vendus : ${sales ? formatCount(sales.itemCount) : '—'}.`,
         };
       default:
         return {
@@ -148,29 +262,41 @@ export class OverviewComponent {
     }
   }
 
-  // Les listes sont triées par date : garder ce qui passe le filtre de date
-  // revient à lire ce filtre sur tout le stock.
-  rows(id: string): { item: InventoryItem; detail: string }[] {
-    if (id === 'dormantStock') {
-      return (loaded(this.oldestItems) ?? [])
-        .filter(({ createdAt }) => this.dashboardService.isDormant(createdAt))
-        .map((item) => ({
-          item,
-          detail: `Depuis ${this.dashboardService.daysInStock(item.createdAt)} jours`,
-        }));
+  rows(id: string): Row[] {
+    switch (id) {
+      case 'dormantStock':
+        return this.dormantRows();
+      case 'recentlySold':
+        return (loaded(this.recentSales) ?? []).map(recentSaleRow);
+      case 'bestSales':
+        return (loaded(this.bestSales) ?? []).map(profitRow);
+      case 'worstSales':
+        return (loaded(this.worstSales) ?? []).map(profitRow);
+      default:
+        return this.acquiredRows();
     }
+  }
+
+  // Les listes du stock sont triées par date : garder ce qui passe le filtre
+  // de date revient à lire ce filtre sur tout le stock.
+  private dormantRows(): Row[] {
+    return (loaded(this.oldestItems) ?? [])
+      .filter(({ createdAt }) => this.dashboardService.isDormant(createdAt))
+      .map((item) =>
+        stockRow(
+          item,
+          `Depuis ${this.dashboardService.daysInStock(item.createdAt)} jours`,
+        ),
+      );
+  }
+
+  private acquiredRows(): Row[] {
     const start = this.periodStart();
     return (loaded(this.recentItems) ?? [])
       .filter(({ createdAt }) =>
         this.dashboardService.enteredInPeriod(createdAt, start),
       )
-      .map((item) => ({ item, detail: formatTimestamp(item.createdAt) }));
-  }
-
-  emptyText(id: string): string {
-    return id === 'dormantStock'
-      ? `Aucun produit en stock depuis plus de ${DORMANT_DAYS} jours.`
-      : 'Aucun produit acquis sur cette période.';
+      .map((item) => stockRow(item, formatTimestamp(item.createdAt)));
   }
 
   selectPeriod(event: Event): void {

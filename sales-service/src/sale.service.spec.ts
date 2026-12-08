@@ -84,6 +84,7 @@ describe('SaleService', () => {
       aggregate: jest.Mock;
     };
     saleLine: { groupBy: jest.Mock; count: jest.Mock; aggregate: jest.Mock };
+    $queryRaw: jest.Mock;
   };
   let identity: { getPermissions: jest.Mock; requirePermission: jest.Mock };
   let inventory: {
@@ -128,6 +129,7 @@ describe('SaleService', () => {
         aggregate: jest.fn(),
       },
       saleLine: { groupBy: jest.fn(), count: jest.fn(), aggregate: jest.fn() },
+      $queryRaw: jest.fn(),
     };
     identity = { getPermissions: jest.fn(), requirePermission: jest.fn() };
     inventory = {
@@ -456,6 +458,57 @@ describe('SaleService', () => {
       margin: '24.00',
       uncostedItemCount: 1,
     });
+  });
+
+  it('donne le chiffre d’affaires et la marge de chaque mois', async () => {
+    prisma.$queryRaw.mockResolvedValue([
+      {
+        month: '2026-11',
+        revenue: new Prisma.Decimal(54),
+        margin: new Prisma.Decimal(-11),
+      },
+    ]);
+
+    expect(await service.monthly(USER_ID, ORG, {})).toEqual([
+      { month: '2026-11', revenue: '54.00', margin: '-11.00' },
+    ]);
+    expect(identity.getPermissions).toHaveBeenCalledWith(USER_ID, ORG);
+  });
+
+  it('liste les exemplaires vendus avec leur vente, sans marge si leur coût est inconnu', async () => {
+    const soldAt = new Date('2026-11-24');
+    prisma.$queryRaw.mockResolvedValue([
+      { ...savedLine('item-1', '20.00'), soldAt },
+      { ...savedLine('item-2', null), soldAt },
+    ]);
+
+    const items = await service.soldItems(USER_ID, ORG, {
+      sort: 'recent',
+      take: 5,
+    });
+
+    expect(items).toEqual([
+      expect.objectContaining({
+        saleId: 'sale-1',
+        soldAt: '2026-11-24',
+        inventoryItemId: 'item-1',
+        margin: '8.00',
+      }),
+      expect.objectContaining({ inventoryItemId: 'item-2', margin: null }),
+    ]);
+    expect(identity.getPermissions).toHaveBeenCalledWith(USER_ID, ORG);
+  });
+
+  it('refuse à un non-membre les exemplaires vendus et les ventes par mois', async () => {
+    identity.getPermissions.mockRejectedValue(new NotFoundException());
+
+    await expect(service.soldItems(USER_ID, ORG, {})).rejects.toThrow(
+      NotFoundException,
+    );
+    await expect(service.monthly(USER_ID, ORG, {})).rejects.toThrow(
+      NotFoundException,
+    );
+    expect(prisma.$queryRaw).not.toHaveBeenCalled();
   });
 
   it('lit une vente sur la replica : elle ne change plus après sa création', async () => {

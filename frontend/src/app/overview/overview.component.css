@@ -104,6 +104,14 @@ ul {
   grid-column: span 2;
 }
 
+.chart {
+  grid-column: 1 / -1;
+}
+
+.chart > .hint {
+  margin: 0.5rem 0;
+}
+
 .value {
   margin: 0.15rem 0;
   font-family: var(--font-display);
@@ -150,6 +158,10 @@ ul {
   flex: none;
   text-align: right;
   font-variant-numeric: tabular-nums;
+}
+
+.loss {
+  color: var(--danger);
 }
 
 @media (max-width: 36rem) {

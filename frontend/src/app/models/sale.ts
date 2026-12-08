@@ -46,6 +46,19 @@ export interface SaleDetail extends Sale {
   lines: SaleLine[];
 }
 
+/** Un exemplaire vendu, hors du détail de sa vente. */
+export interface SoldItem extends SaleLine {
+  saleId: string;
+  soldAt: string;
+}
+
+export interface MonthlySales {
+  /** « 2026-11 ». */
+  month: string;
+  revenue: string;
+  margin: string;
+}
+
 export interface SalesSummary {
   saleCount: number;
   itemCount: number;

@@ -1,0 +1,45 @@
+:host {
+  --series-revenue: light-dark(#2a78d6, #3987e5);
+  --series-margin: light-dark(#eb6834, #d95926);
+}
+
+.key.revenue {
+  background: var(--series-revenue);
+}
+
+.key.margin {
+  background: var(--series-margin);
+}
+
+.swatch {
+  height: 10px;
+  border-radius: 2px;
+}
+
+.bar.revenue {
+  fill: var(--series-revenue);
+}
+
+.bar.margin {
+  fill: var(--series-margin);
+}
+
+.band {
+  fill: var(--hover);
+}
+
+.baseline {
+  stroke: var(--slate);
+  stroke-width: 1;
+}
+
+.axis.month {
+  text-anchor: middle;
+}
+
+/* Au-dessus du graphique : elle n'y cache aucune barre. */
+.tooltip {
+  top: auto;
+  bottom: 100%;
+  width: max-content;
+}
